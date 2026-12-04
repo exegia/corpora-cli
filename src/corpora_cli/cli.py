@@ -103,6 +103,30 @@ app = typer.Typer(
 app.add_typer(references_app)
 
 
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def doc4cf(
+    ctx: typer.Context,
+    operation: Annotated[
+        str, typer.Argument(help="inventory, validate-tei, site, markdown, or analyze")
+    ],
+    source: Annotated[
+        Path, typer.Argument(exists=True, file_okay=False, help="TF directory or converted bundle")
+    ],
+    output: Annotated[Path, typer.Option("--output", "-o", help="New artifact directory")],
+) -> None:
+    """Inspect a corpus or export its reference with the core Doc4CF worker."""
+    tool = core_tools.discover_doc4cf()
+    if tool is None:
+        raise typer.BadParameter("Install corpora-doc4cf or set CORPORA_DOC4CF_BIN")
+    tf = source / "tf" if (source / "tf" / "otype.tf").is_file() else source
+    code = core_tools.run_converter(
+        [tool, operation, tf, output, *ctx.args], lambda line: typer.echo(line, err=True)
+    )
+    if code:
+        raise typer.Exit(code)
+    typer.echo(output)
+
+
 class ConvertFormat(StrEnum):
     """Source formats corpora-core can convert to Text-Fabric."""
 

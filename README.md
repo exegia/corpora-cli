@@ -182,6 +182,11 @@ Checks that Text-Fabric and Context-Fabric can both load a corpus and agree
 about it. The check is corpora-core's `corpora-validate`, found through
 `CORPORA_VALIDATE_BIN` or on `PATH`.
 
+Use `corpora doc4cf validate-tei BUNDLE -o REPORT` for an offline feature
+coverage check. Use `markdown`, `site`, or `inventory` in place of
+`validate-tei` to export a reference or a JSON inventory. Install the
+isolated core worker on `PATH` or set `CORPORA_DOC4CF_BIN` to its executable.
+
 ```bash
 corpora validate book-tf           # a bundle directory from `corpora convert`
 corpora validate book.zip          # or a .zip / .corpus / .cusx / .ctei archive
