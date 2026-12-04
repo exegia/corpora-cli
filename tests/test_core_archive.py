@@ -163,10 +163,18 @@ class TestValidate:
         assert "not a Text-Fabric bundle" in capsys.readouterr().err
 
     def test_missing_target_errors(self, core, tmp_path, capsys):
-        with pytest.raises(SystemExit) as excinfo:
-            cli.main(["validate", str(tmp_path / "nope")])
-        assert excinfo.value.code == 2
-        assert "not found" in capsys.readouterr().err
+        assert cli.main(["validate", str(tmp_path / "nope")]) == 2
+
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "not found" in captured.err
+
+    def test_missing_target_is_one_json_error_with_json(self, core, tmp_path, capsys):
+        assert cli.main(["validate", str(tmp_path / "nope"), "--json"]) == 2
+
+        result = json.loads(capsys.readouterr().out)
+        assert result["code"] == "not_found"
+        assert "not found" in result["error"]
 
     def test_missing_validator_exits_2_with_install_guidance(self, bundle, monkeypatch, capsys):
         monkeypatch.setenv("CORPORA_VALIDATE_BIN", "/nonexistent/corpora-validate")
@@ -242,9 +250,8 @@ class TestShow:
         assert json.loads(capsys.readouterr().out)["params"]["fmt"] == "text-orig-plain"
 
     def test_parent_needs_sections(self, core, bundle, capsys):
-        with pytest.raises(SystemExit) as excinfo:
-            cli.main(["show", str(bundle), "--parent", "ch 1"])
-        assert excinfo.value.code == 2
+        assert cli.main(["show", str(bundle), "--parent", "ch 1"]) == 2
+        assert "--sections" in capsys.readouterr().err
 
     def test_node_prints_features_and_context(self, core, bundle, capsys):
         assert cli.main(["show", str(bundle), "--node", "4"]) == 0
@@ -260,9 +267,18 @@ class TestShow:
         assert json.loads(captured.out) == {"error": "No such node", "code": "not_found"}
 
     def test_ref_and_node_are_exclusive(self, core, bundle, capsys):
-        with pytest.raises(SystemExit) as excinfo:
-            cli.main(["show", str(bundle), "--ref", "ch 1", "--node", "4"])
-        assert excinfo.value.code == 2
+        args = ["show", str(bundle), "--ref", "ch 1", "--node", "4"]
+
+        assert cli.main(args) == 2
+        assert capsys.readouterr().out == ""
+
+        assert cli.main([*args, "--json"]) == 2
+        assert json.loads(capsys.readouterr().out)["code"] == "bad_options"
+
+    def test_a_missing_corpus_is_one_json_error_with_json(self, core, tmp_path, capsys):
+        assert cli.main(["show", str(tmp_path / "nope"), "--json"]) == 2
+
+        assert json.loads(capsys.readouterr().out)["code"] == "not_found"
 
     def test_missing_reader_exits_2(self, bundle, monkeypatch, capsys):
         monkeypatch.setenv("CORPORA_CORE_PYTHON", "/nonexistent/python")

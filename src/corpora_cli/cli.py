@@ -476,6 +476,18 @@ def _core_errors(as_json: bool):
         raise report(str(exc), "core_failed", 1) from exc
 
 
+def _refuse(message: str, code: str, as_json: bool) -> typer.Exit:
+    """A request this command can refuse on its own: exit 2, like `ui.fail`.
+
+    With ``--json`` the refusal is also the one JSON object on stdout, the
+    same shape core's refusals take, so a caller parses every failure alike.
+    """
+    ui.error(message)
+    if as_json:
+        _emit_json({"error": message, "code": code})
+    return typer.Exit(2)
+
+
 @app.command()
 def validate(
     corpus: Annotated[
@@ -494,7 +506,7 @@ def validate(
     """
     target = corpus.expanduser()
     if not target.exists():
-        raise ui.fail(f"corpus not found: {target}")
+        raise _refuse(f"corpus not found: {target}", "not_found", as_json)
     with _core_errors(as_json):
         summary = core_archive.validate(target)
     if as_json:
@@ -556,14 +568,16 @@ def show(
     """
     target = corpus.expanduser()
     if not target.exists():
-        raise ui.fail(f"corpus not found: {target}")
+        raise _refuse(f"corpus not found: {target}", "not_found", as_json)
     chosen = [bool(ref), node is not None, sections, versions]
     if sum(chosen) > 1:
-        raise ui.fail("pass only one of --ref, --node, --sections and --versions.")
+        raise _refuse(
+            "pass only one of --ref, --node, --sections and --versions.", "bad_options", as_json
+        )
     if parent and not sections:
-        raise ui.fail("--parent goes with --sections.")
+        raise _refuse("--parent goes with --sections.", "bad_options", as_json)
     if text_format and not ref:
-        raise ui.fail("--text-format goes with --ref.")
+        raise _refuse("--text-format goes with --ref.", "bad_options", as_json)
 
     if versions:
         with _core_errors(as_json):
