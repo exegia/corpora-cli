@@ -34,6 +34,11 @@ def discover_tei_converter() -> Path | None:
     return _executable("CORPORA_TEI_TO_TF_BIN", "tei-to-tf")
 
 
+def discover_doc4cf() -> Path | None:
+    """Resolve the separately installed, isolated Doc4CF worker."""
+    return _executable("CORPORA_DOC4CF_BIN", "corpora-doc4cf")
+
+
 def discover_pdf_runtime(*, extractor_supplied: bool = False) -> PdfRuntime | None:
     """Return the core PDF tools only when the conversion can actually start.
 
