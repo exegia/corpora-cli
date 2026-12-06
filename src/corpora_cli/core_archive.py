@@ -101,11 +101,10 @@ def _shebang_interpreter(script: Path) -> Path | None:
 
 def discover_core_python() -> Path | None:
     """Return an interpreter that can import core's ``corpus_validate``."""
-    configured = _executable("CORPORA_CORE_PYTHON", "")
-    if configured is not None:
-        return configured
-    if os.environ.get("CORPORA_CORE_PYTHON"):
-        return None
+    if configured := os.environ.get("CORPORA_CORE_PYTHON"):
+        # Python locates the virtualenv relative to the invoked executable.
+        python = Path(configured).expanduser().absolute()
+        return python if python.is_file() and os.access(python, os.X_OK) else None
     validator = discover_validator()
     return _shebang_interpreter(validator) if validator is not None else None
 
