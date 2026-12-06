@@ -8,7 +8,9 @@ output and exit codes) without loading Text-Fabric.
 """
 
 import json
+import subprocess
 import sys
+import venv
 import zipfile
 from pathlib import Path
 
@@ -289,6 +291,22 @@ class TestShow:
 
 
 class TestDiscovery:
+    def test_show_uses_the_configured_symlinked_virtualenv(
+        self, tmp_path, monkeypatch, bundle, capsys
+    ):
+        env = tmp_path / "reader"
+        venv.EnvBuilder(symlinks=True).create(env)
+        python = env / "bin" / "python"
+        assert python.is_symlink()
+        site = subprocess.check_output(
+            [python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True
+        ).strip()
+        (Path(site) / "corpus_validate.py").write_text(FAKE_CORE, encoding="utf-8")
+        monkeypatch.setenv("CORPORA_CORE_PYTHON", str(python))
+
+        assert cli.main(["show", str(bundle), "--node", "4", "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["node"] == 4
+
     def test_the_reader_interpreter_comes_from_the_validator_shebang(self, tmp_path, monkeypatch):
         # As pip and uv write console scripts: the first line names the
         # environment's interpreter. (A link keeps the path free of spaces,
