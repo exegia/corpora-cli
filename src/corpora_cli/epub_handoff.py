@@ -188,7 +188,11 @@ def run_sidecar(
                                 {"kind": "tf_bundle", "path": str(output)}
                             ]:
                                 raise HandoffError("Unexpected sidecar result")
-                            on_event(status)
+                            error = event.get("error", {})
+                            if status == "failed" and error.get("code") == "cleanup_incomplete":
+                                on_event(status, cleanup_path=error["staging_path"])
+                            else:
+                                on_event(status)
                             return status
                 except KeyboardInterrupt:
                     # EOF requests cancellation. Drain the worker so its actual terminal
@@ -248,6 +252,11 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
             raise HandoffError("The output receipt belongs to another job, input, or API")
         if not saved and output.exists():
             raise HandoffError("Choose a fresh output directory for a new handoff")
+        cleanup = saved.get("cleanup")
+
+        def cleanup_message():
+            return f"cleanup_incomplete: inspect staging directory: {cleanup['staging_path']}"
+
         remote = request("PUT", url, token=token, payload=spec)
         archive = state / "bundle.zip"
         if remote["status"] == "succeeded":
@@ -256,7 +265,7 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
             return
         local = saved.get("status")
         if remote["status"] in ("failed", "cancelled"):
-            raise HandoffError("Job already " + remote["status"])
+            raise HandoffError(cleanup_message() if cleanup else "Job already " + remote["status"])
 
         staged_directory = saved.get("staged_directory")
 
@@ -271,10 +280,18 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
                 staged_directory = [st.st_dev, st.st_ino]
                 record("running")
 
-        def record(status: str):
+        def record(status: str, *, cleanup_path: str | None = None):
+            nonlocal cleanup
+            if cleanup_path is not None:
+                cleanup = {"code": "cleanup_incomplete", "staging_path": cleanup_path}
             save_receipt(
                 receipt,
-                {"identity": identity, "status": status, "staged_directory": staged_directory},
+                {
+                    "identity": identity,
+                    "status": status,
+                    "staged_directory": staged_directory,
+                    "cleanup": cleanup,
+                },
             )
             if status not in ("succeeded", "running"):
                 try:
@@ -300,6 +317,11 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
                 local = "succeeded"
                 record(local)
         if local in ("failed", "cancelled"):
+            if cleanup:
+                # The terminal event has already attempted delivery. Preserve the local
+                # recovery instructions even if its acknowledgment was lost.
+                record(local)
+                raise HandoffError(cleanup_message())
             request("PUT", url + "/progress", token=token, payload={"status": local})
             raise HandoffError("Sidecar job " + local)
         if local != "succeeded":

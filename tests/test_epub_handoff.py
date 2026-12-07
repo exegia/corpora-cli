@@ -37,3 +37,38 @@ def test_full_reproducible_bundle(tmp_path):
     (output / "nested/link").symlink_to(first)
     with pytest.raises((OSError, HandoffError)):
         bundle_zip(output, retry, digest)
+
+
+def test_cleanup_incomplete_survives_retry(tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    from corpora_cli import epub_handoff as relay
+
+    source = tmp_path / "input.epub"
+    source.write_bytes(b"source")
+    output = tmp_path / "bundle"
+    staging = str(tmp_path / "stage")
+    job = uuid4()
+    remote = {"status": "created"}
+
+    def request(method, url, *, token, payload=None):
+        if url.endswith("/me"):
+            return {"user_id": "owner"}
+        if url.endswith("/progress"):
+            remote.update(payload)
+        return remote
+
+    def sidecar(source, output, options, on_event, on_accepted):
+        on_event("failed", cleanup_path=staging)
+        return "failed"
+
+    monkeypatch.setenv("CORPORA_USER_TOKEN", "test")
+    monkeypatch.setattr(relay, "request", request)
+    monkeypatch.setattr(relay, "run_sidecar", sidecar)
+    for _ in range(2):
+        with pytest.raises(HandoffError, match="cleanup_incomplete") as error:
+            relay.handoff(source, output, job, "https://api.example.test", False, 100)
+        assert staging in str(error.value)
+    receipt = json.loads((tmp_path / ".bundle.handoff/receipt.json").read_text())
+    assert receipt["cleanup"] == {"code": "cleanup_incomplete", "staging_path": staging}
+    assert remote == {"status": "failed"}
