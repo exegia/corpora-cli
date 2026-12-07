@@ -176,6 +176,28 @@ same command.
 
 <img src="docs/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
+### Hand off an EPUB job
+
+`corpora epub-handoff` runs the protocol-v1 EPUB sidecar locally and sends job phases to
+the API under your signed-in account. Set `CORPORA_USER_TOKEN` to a Supabase user access
+token. Use the same job ID, source, output and conversion options when retrying.
+
+```sh
+JOB_ID=$(uuidgen)
+corpora epub-handoff book.epub -o book-tf --job-id "$JOB_ID"
+```
+
+Use `--api-url` to select an API deployment with the handoff endpoints (default
+`https://api.exegia.co`). `--repair` and `--max-slots` apply to the local converter.
+The command prints the job ID on success. The sibling `.book-tf.handoff/` directory
+holds the receipt and, until completion is acknowledged, the full ZIP for retries.
+An interrupted conversion with no terminal sidecar result requires inspecting the
+local output before starting a new job. An interrupted transfer can be retried directly.
+
+Poll `GET /v1/sidecar/epub/jobs/{job_id}` using your bearer token. Once its status
+is `succeeded`, `GET /v1/sidecar/epub/jobs/{job_id}/bundle` returns the private
+download URL, size and SHA-256 of the ZIP. The download URL expires in five minutes.
+
 ### Validate
 
 Checks that Text-Fabric and Context-Fabric can both load a corpus and agree

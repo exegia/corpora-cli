@@ -414,6 +414,25 @@ def convert(
     _run_core_converter([*argv, *passthrough], target, "PDF")
 
 
+@app.command("epub-handoff")
+def epub_handoff(
+    source: Annotated[Path, typer.Argument(dir_okay=False)],
+    output: Annotated[Path, typer.Option("--output", "-o")],
+    job_id: Annotated[uuid.UUID, typer.Option("--job-id", help="Stable UUID to reuse on retry.")],
+    api_url: Annotated[str, typer.Option("--api-url")] = "https://api.exegia.co",
+    repair: bool = False,
+    max_slots: Annotated[int, typer.Option(min=1)] = DEFAULT_MAX_SLOTS,
+) -> None:
+    """Run a local EPUB sidecar and hand its progress and full bundle to your API account."""
+    from corpora_cli.epub_handoff import HandoffError, handoff
+
+    try:
+        handoff(source, output, job_id, api_url, repair, max_slots)
+    except (HandoffError, OSError, ValueError) as error:
+        raise ui.fail(str(error)) from error
+    print(str(job_id))
+
+
 @app.command("convert-epub")
 def convert_epub(
     source: Annotated[Path, typer.Argument(help="Path to a local EPUB file.", show_default=False)],
