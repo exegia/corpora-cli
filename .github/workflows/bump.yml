@@ -96,4 +96,9 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: make ci
+        run: |
+          make tap
+          if brew command trust >/dev/null 2>&1; then
+            brew trust --formula exegia/corpora/cli
+          fi
+          make ci
