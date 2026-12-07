@@ -59,7 +59,7 @@ No fabricated package version or release checksum is used.
 
 Homebrew tooling is unavailable in this execution workspace; local Python
 checks do not establish a successful brew installation. GitHub resolves the old
-exegia/corpora-cli name to exegia/homebrew-corpora; maintain changes here once.
+exegia/corpora-cli name to exegia/corpora-cli; maintain changes here once.
 
 ## Create a link and try retrieval
 
