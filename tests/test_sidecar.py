@@ -482,3 +482,105 @@ def test_convert_epub_rejects_a_non_positive_slot_limit(tmp_path, tools, monkeyp
         main(args)
     assert excinfo.value.code == 2
     assert not (tmp_path / "out").exists()
+
+
+def test_one_shot_convert_shares_cli_work_and_resumes_durable_bundle(
+    tools, tmp_path, monkeypatch, capsys
+):
+    import hashlib
+    import io
+    import zipfile
+    from uuid import uuid4
+
+    from corpora_cli import epub_handoff
+
+    checker, converter = tools
+    monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", str(checker))
+    monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(converter))
+    monkeypatch.setenv("CORPORA_USER_TOKEN", "test-owner")
+    source = tmp_path / "book.epub"
+    source.write_bytes(b"EPUB fixture")
+    output = tmp_path / "saved"
+    job = str(uuid4())
+    url = "https://api.example.test/v1/sidecar/epub/jobs/" + job
+    stored = []
+    receipt = {"status": "created"}
+
+    def api(method, path, *, token=None, payload=None, file=None):
+        if path.endswith("/me"):
+            return {"user_id": "owner"}
+        if file:
+            assert token is None
+            stored.append(file.read_bytes())
+            return {}
+        assert token == "test-owner"
+        if path.endswith("/progress"):
+            receipt.update(payload)
+        elif path.endswith("/uploads"):
+            receipt.update(bundle_bytes=payload["size"], bundle_sha256=payload["sha256"])
+            return {"upload_id": "reserved", "upload_url": "https://storage.example.test/upload"}
+        elif path.endswith("/complete"):
+            receipt["status"] = "succeeded"
+            raise epub_handoff.RemoteError(503)  # Commit succeeded, its response was lost.
+        else:
+            assert path == url
+        return receipt.copy()
+
+    monkeypatch.setattr(epub_handoff, "request", api)
+    args = [
+        "convert",
+        str(source),
+        "-o",
+        str(output),
+        "--job-id",
+        job,
+        "--api-url",
+        "https://api.example.test",
+    ]
+    assert main(["sidecar", *args]) == 1
+    frames = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [f["phase"] for f in frames if f["type"] == "progress"] == [
+        "validating",
+        "converting",
+        "finalizing",
+        "uploading",
+    ]
+    assert frames[-1]["type"] == "error" and all(f["job_id"] == job for f in frames)
+    assert receipt["status"] == "succeeded"
+    source.rename(tmp_path / "moved.epub")
+    assert main(args) == 0
+    assert capsys.readouterr().out.strip() == job
+    assert main(["sidecar", *args]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert len(stored) == 1
+    assert result["outputs"] == [
+        {
+            "kind": "tf_bundle",
+            "bundle_url": url + "/bundle",
+            "size": len(stored[0]),
+            "sha256": hashlib.sha256(stored[0]).hexdigest(),
+        }
+    ]
+    with zipfile.ZipFile(io.BytesIO(stored[0])) as archive:
+        files = {
+            p.relative_to(output).as_posix(): p.read_bytes()
+            for p in output.rglob("*")
+            if p.is_file()
+        }
+        assert {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")} == files
+        assert archive.read("sources/original.epub") == b"EPUB fixture"
+
+
+def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
+    checker, converter = tools
+    monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", str(checker))
+    monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(converter))
+    monkeypatch.delenv("CORPORA_USER_TOKEN", raising=False)
+    source = tmp_path / "book.epub"
+    source.write_bytes(b"local EPUB")
+    out = tmp_path / "local"
+    assert main(["sidecar", "convert", str(source), "-o", str(out)]) == 0
+    frames = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert frames[0]["type"] == "accepted" and frames[-1]["outcome"] == "succeeded"
+    assert frames[-1]["outputs"] == [{"kind": "tf_bundle", "path": str(out)}]
+    assert (out / "sources/original.epub").read_bytes() == source.read_bytes()

@@ -20,9 +20,9 @@ class Cli < Formula
   include Language::Python::Virtualenv
 
   desc "Command-line and terminal UI for the corpora-core corpus tools"
-  homepage "https://github.com/exegia/homebrew-corpora"
-  url "https://github.com/exegia/homebrew-corpora/archive/refs/tags/v2.3.0.tar.gz"
-  sha256 "e4e11114538531c1bb981b344f5fb47ea20fc1af518102c4dc3573200f21fb4a"
+  homepage "https://github.com/exegia/corpora-cli"
+  url "https://github.com/exegia/corpora-cli/archive/refs/tags/v2.3.0.tar.gz"
+  sha256 "61602fea2de52b432b8a7192507fd32c1dee664eed8fbd2fe6c96bf8d1b105e9"
   license "MIT"
 
   depends_on "python@3.13"

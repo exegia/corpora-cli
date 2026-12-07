@@ -22,6 +22,35 @@ output only on success. It exits 0 for success, 1 for a rejected or failed job,
 TEI and PDF sources also go through `corpora convert`, but they run the core
 `tei-to-tf` and `pdf-to-tf` commands directly and are not sidecar jobs.
 
+## One conversion per client process
+
+For a client that needs one EPUB conversion, spawn `corpora sidecar convert`
+with the same arguments as the terminal's `corpora convert`. Each invocation
+handles one job and flushes newline-delimited JSON to stdout. This mode takes
+arguments directly. The persistent protocol-v1 transport below still reads requests
+from stdin.
+
+```sh
+corpora sidecar convert book.epub -o book-tf --job-id "$JOB_ID"
+```
+
+Supply a stable UUID and pass the owner's `CORPORA_USER_TOKEN` in the process
+environment to persist progress and the entire bundle. Use `--api-url` to select
+an alternate API. Without a job ID the conversion runs offline and the terminal
+event contains the local bundle directory. A new conversion emits `accepted`,
+then `progress` and optional `diagnostic` events. A completed replay may return
+only `finished`. The durable success event includes an `outputs` entry with
+`kind: "tf_bundle"`, `bundle_url`, `sha256` and `size`. The URL identifies the
+API endpoint from which the owner can obtain a fresh signed download URL.
+
+Poll `GET /v1/sidecar/epub/jobs/{job_id}` for progress after exit. Authenticate
+that request and the bundle-ticket request with the user bearer. Download the ZIP
+from the signed URL without the bearer. Resume an interrupted transfer with the
+same source, output, options and job ID from either interface. Check the process
+exit code as well as the terminal event. Argument errors can exit before a job starts.
+
+![Client conversion command help](corpora-sidecar-convert-help.svg)
+
 ## Transport
 
 Start `corpora sidecar --protocol 1` as a child process. Standard input and

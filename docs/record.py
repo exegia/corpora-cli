@@ -182,6 +182,10 @@ def main() -> int:
         with contextlib.suppress(SystemExit):
             cli.main(["convert-epub", "--help"])
 
+    with _shot("corpora-sidecar-convert-help"):
+        with contextlib.suppress(SystemExit):
+            cli.main(["sidecar", "convert", "--help"])
+
     from corpora_cli import core_archive
 
     def read(_target, view, **_params):

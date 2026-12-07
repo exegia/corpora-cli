@@ -18,8 +18,8 @@ across works. C-USX is the direction for document interchange; reference linking
 is available today. `corpora convert` writes Text-Fabric bundles with the
 `corpora-core` converters.
 
-![GitHub Release](https://img.shields.io/github/v/release/exegia/homebrew-corpora?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/exegia/homebrew-corpora/release.yml?style=for-the-badge)
+![GitHub Release](https://img.shields.io/github/v/release/exegia/corpora-cli?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c)
+![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/exegia/corpora-cli/release.yml?style=for-the-badge)
 ![Static Badge](https://img.shields.io/badge/license-MIT-black?style=for-the-badge)
 ![Static Badge](https://img.shields.io/badge/homebrew-exegia%2Fcorpora%2Fcli-black?style=for-the-badge)
 
@@ -48,10 +48,11 @@ released CLI command.
 ## Installation
 
 Install with [Homebrew](https://brew.sh) — one command, no separate tap step:
-Homebrew taps [`exegia/corpora`](https://github.com/exegia/homebrew-corpora)
+Homebrew taps [`exegia/corpora`](https://github.com/exegia/corpora-cli)
 on the way in.
 
 ```bash
+brew tap exegia/corpora https://github.com/exegia/corpora-cli.git
 brew install exegia/corpora/cli
 ```
 
@@ -73,17 +74,17 @@ formula), install with the one-liner:
 3. Links the same command into `~/.local/bin`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash
 ```
 
 ### Pin a release, or remove it later
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash -s -- --version vX.Y.Z
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --version vX.Y.Z
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --uninstall
 ```
 
 `python3.13` is required; `uv` is used when present (faster resolver), else
@@ -176,6 +177,32 @@ same command.
 
 <img src="docs/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
+### Save EPUB progress and the full bundle
+
+`corpora convert` runs the EPUB converter locally. Add `--job-id` to send progress and
+the full bundle to the API under your signed-in account. Set `CORPORA_USER_TOKEN` to a Supabase user access
+token. Use the same job ID, source, output and conversion options when retrying.
+
+```sh
+JOB_ID=$(uuidgen)
+corpora convert book.epub -o book-tf --job-id "$JOB_ID"
+```
+
+Use `--api-url` to select an API deployment with the handoff endpoints (default
+`https://api.exegia.co`). `--repair` and `--max-slots` apply to the local converter.
+The terminal prints the job ID on success. A client app can spawn
+`corpora sidecar convert` with those same arguments to stream JSON progress and
+receive the bundle endpoint, size and SHA-256 on success. [Client contract](docs/sidecar-protocol-v1.md#one-conversion-per-client-process).
+
+The sibling `.book-tf.handoff/` directory
+holds the receipt and, until completion is acknowledged, the full ZIP for retries.
+An interrupted conversion with no terminal sidecar result requires inspecting the
+local output before starting a new job. An interrupted transfer can be retried directly.
+
+Poll `GET /v1/sidecar/epub/jobs/{job_id}` using your bearer token. Once its status
+is `succeeded`, `GET /v1/sidecar/epub/jobs/{job_id}/bundle` returns the private
+download URL, size and SHA-256 of the ZIP. The download URL expires in five minutes.
+
 ### Validate
 
 Checks that Text-Fabric and Context-Fabric can both load a corpus and agree
@@ -201,7 +228,7 @@ core (an unsupported or oversized archive) or a missing validator.
 
 `validate` answers "is the corpus internally sound?". Whether it faithfully
 represents the document it was converted from is what `schema` and `reconcile`
-check ([#41](https://github.com/exegia/homebrew-corpora/issues/41)).
+check ([#41](https://github.com/exegia/corpora-cli/issues/41)).
 
 ### Show
 
