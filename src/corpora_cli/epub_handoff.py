@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
+
+from corpora_cli.sidecar import JobError, run_epub_conversion
 
 
 class HandoffError(Exception):
@@ -135,74 +136,6 @@ def bundle_zip(directory: Path, target: Path, source_digest: str) -> None:
             raise HandoffError("Published bundle does not match the EPUB job")
 
 
-def run_sidecar(
-    source: Path, output: Path, options: dict, on_event: Callable, on_accepted: Callable
-) -> str:
-    env = os.environ.copy()
-    env.pop("CORPORA_USER_TOKEN", None)
-    with subprocess.Popen(
-        [sys.executable, "-m", "corpora_cli.cli", "sidecar", "--protocol", "1"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-        env=env,
-        start_new_session=True,
-    ) as process:
-        assert process.stdin and process.stdout
-        try:
-            ready = json.loads(process.stdout.readline())
-            if ready.get("type") != "ready" or "epub_to_tf" not in ready.get("capabilities", []):
-                on_event("failed")
-                raise HandoffError("EPUB sidecar runtime unavailable")
-            start = {
-                "protocol": 1,
-                "type": "start",
-                "request_id": "handoff",
-                "operation": "epub_to_tf",
-                "input": {"path": str(source)},
-                "output": {"path": str(output)},
-                "options": options,
-            }
-            process.stdin.write(json.dumps(start) + "\n")
-            process.stdin.flush()
-            local_id = None
-            while True:
-                try:
-                    line = process.stdout.readline()
-                    if not line:
-                        break
-                    event = json.loads(line)
-                    kind = event["type"]
-                    if kind in ("error", "protocol_error"):
-                        on_event("failed")
-                        raise HandoffError(f"Sidecar rejected job ({event['code']})")
-                    if kind == "accepted":
-                        local_id = event["job_id"]
-                        on_accepted(Path(event["staging_path"]))
-                    elif local_id and event.get("job_id") == local_id:
-                        if kind == "progress":
-                            on_event(event["phase"])
-                        elif kind == "finished":
-                            status = event["outcome"]
-                            if status == "succeeded" and event["outputs"] != [
-                                {"kind": "tf_bundle", "path": str(output)}
-                            ]:
-                                raise HandoffError("Unexpected sidecar result")
-                            error = event.get("error", {})
-                            if status == "failed" and error.get("code") == "cleanup_incomplete":
-                                on_event(status, cleanup_path=error["staging_path"])
-                            else:
-                                on_event(status)
-                            return status
-                except KeyboardInterrupt:
-                    # EOF requests cancellation. Drain the worker so its actual terminal
-                    # outcome (including a concurrent successful publish) can be recorded.
-                    process.stdin.close()
-            raise HandoffError("Sidecar exited before reporting a terminal outcome")
-        finally:
-            process.stdin.close()
-
-
 @contextmanager
 def exclusive_handoff(directory: Path):
     import fcntl
@@ -226,7 +159,15 @@ def save_receipt(path: Path, value: dict) -> None:
     os.replace(stream.name, path)
 
 
-def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_slots: int):
+def handoff(
+    source: Path,
+    output: Path,
+    job: UUID,
+    api: str,
+    repair: bool,
+    max_slots: int,
+    on_event: Callable[[dict], None] | None = None,
+) -> dict:
     token = os.environ.get("CORPORA_USER_TOKEN")
     if not token:
         raise HandoffError("Set CORPORA_USER_TOKEN to your signed-in user's access token")
@@ -262,9 +203,11 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
         if remote["status"] == "succeeded":
             if saved:
                 archive.unlink(missing_ok=True)
-            return
+            return remote
         local = saved.get("status")
-        if remote["status"] in ("failed", "cancelled"):
+        if remote["status"] == "cancelled":
+            raise JobError("cancelled", "Job already cancelled")
+        if remote["status"] == "failed":
             raise HandoffError(cleanup_message() if cleanup else "Job already " + remote["status"])
 
         staged_directory = saved.get("staged_directory")
@@ -301,7 +244,28 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
 
         if not local:
             record("running")
-            local = run_sidecar(source, output, options, record, remember_stage)
+
+            def observe(event: dict):
+                if event["type"] == "accepted":
+                    remember_stage(Path(event["staging_path"]))
+                elif event["type"] == "progress":
+                    record(event["phase"])
+                if on_event:
+                    on_event({**event, "job_id": str(job)})
+
+            try:
+                terminal = run_epub_conversion(source, output, repair, max_slots, observe)
+            except JobError:
+                record("failed")
+                raise
+            local = terminal["outcome"]
+            error = terminal.get("error", {})
+            record(
+                local,
+                cleanup_path=error.get("staging_path")
+                if error.get("code") == "cleanup_incomplete"
+                else None,
+            )
         elif (
             local not in ("succeeded", "failed", "cancelled")
             and staged_directory
@@ -323,6 +287,8 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
                 record(local)
                 raise HandoffError(cleanup_message())
             request("PUT", url + "/progress", token=token, payload={"status": local})
+            if local == "cancelled":
+                raise JobError("cancelled", "Sidecar job cancelled")
             raise HandoffError("Sidecar job " + local)
         if local != "succeeded":
             raise HandoffError(
@@ -335,6 +301,15 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
                 os.replace(pending, archive)
         info = {"sha256": digest(archive), "size": archive.stat().st_size}
         ticket = request("POST", url + "/uploads", token=token, payload=info)
+        if on_event:
+            on_event(
+                {
+                    "type": "progress",
+                    "job_id": str(job),
+                    "phase": "uploading",
+                    "message": "Publishing the full EPUB bundle",
+                }
+            )
         if ticket["upload_url"]:
             try:
                 request("PUT", ticket["upload_url"], file=archive)
@@ -343,5 +318,8 @@ def handoff(source: Path, output: Path, job: UUID, api: str, repair: bool, max_s
                 # Completion verifies the immutable bytes and never trusts that conflict.
                 if error.status not in (400, 409):
                     raise
-        request("PUT", url + "/uploads/" + ticket["upload_id"] + "/complete", token=token)
+        completed = request(
+            "PUT", url + "/uploads/" + ticket["upload_id"] + "/complete", token=token
+        )
         archive.unlink()
+        return completed

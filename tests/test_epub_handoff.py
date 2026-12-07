@@ -58,13 +58,15 @@ def test_cleanup_incomplete_survives_retry(tmp_path, monkeypatch):
             remote.update(payload)
         return remote
 
-    def sidecar(source, output, options, on_event, on_accepted):
-        on_event("failed", cleanup_path=staging)
-        return "failed"
+    def sidecar(source, output, repair, max_slots, on_event):
+        return {
+            "outcome": "failed",
+            "error": {"code": "cleanup_incomplete", "staging_path": staging},
+        }
 
     monkeypatch.setenv("CORPORA_USER_TOKEN", "test")
     monkeypatch.setattr(relay, "request", request)
-    monkeypatch.setattr(relay, "run_sidecar", sidecar)
+    monkeypatch.setattr(relay, "run_epub_conversion", sidecar)
     for _ in range(2):
         with pytest.raises(HandoffError, match="cleanup_incomplete") as error:
             relay.handoff(source, output, job, "https://api.example.test", False, 100)
