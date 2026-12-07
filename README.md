@@ -189,7 +189,7 @@ isolated core worker on `PATH` or set `CORPORA_DOC4CF_BIN` to its executable.
 
 ```bash
 corpora validate book-tf           # a bundle directory from `corpora convert`
-corpora validate book.zip          # or a .zip / .corpus / .cusx / .ctei archive
+corpora validate book.zip          # or a .corpus archive
 corpora validate book-tf --json    # the verdict as one JSON object on stdout
 ```
 

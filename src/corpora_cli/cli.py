@@ -517,7 +517,7 @@ def validate(
     corpus: Annotated[
         Path,
         typer.Argument(
-            help="A Text-Fabric bundle directory, or a .zip/.corpus/.cusx/.ctei archive.",
+            help="A Text-Fabric bundle directory, or a raw TF .zip or .corpus archive.",
             show_default=False,
         ),
     ],
