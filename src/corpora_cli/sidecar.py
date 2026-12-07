@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -463,6 +464,7 @@ class EpubJobManager:
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
             environment.pop("PYTHONHOME", None)
+            environment.pop("CORPORA_USER_TOKEN", None)
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -748,6 +750,42 @@ class EpubJobManager:
                 "staging_path": str(job.stage_path),
             },
         }
+
+
+def run_epub_conversion(
+    source: Path, output: Path, repair: bool, max_slots: int, on_event: Callable[[dict], None]
+) -> dict:
+    """Run one managed conversion until its terminal event. Both command surfaces use this."""
+    manager = EpubJobManager()
+    accepted = manager.start(
+        "convert",
+        str(source.expanduser().absolute()),
+        str(output.expanduser().absolute()),
+        repair,
+        max_slots,
+    )
+    try:
+        event = {"type": "accepted", **accepted}
+        while True:
+            try:
+                if event is not None:
+                    if event["type"] == "finished":
+                        return event
+                    on_event(event)
+                event = None
+                event = manager.events.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            except KeyboardInterrupt:
+                # Drain the worker, including a publish that raced with cancellation.
+                event = None
+                manager.cancel(accepted["job_id"])
+    finally:
+        # A closed client pipe or a failing observer must not orphan a converter.
+        if manager.active_count():
+            manager.cancel(accepted["job_id"])
+            while manager.active_count():
+                time.sleep(0.05)
 
 
 def _error(request_id: str, code: str, message: str) -> dict[str, Any]:
