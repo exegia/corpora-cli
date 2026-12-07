@@ -10,6 +10,13 @@ package or the Homebrew formula bundles them. The same holds for NSH
 (`corpora tui`, app in `src/corpora_cli/tui`) and Rex (`corpora rex`, Lua
 scripts in `src/corpora_cli/rex`): both are optional and discovered on `PATH`.
 
+The CLI owns local execution. Run CPU- or GPU-intensive conversion and validation
+through Core tools in the terminal or the sidecar alongside the client app. Put
+local MCP and Context-Fabric CLI integrations here. The sidecar produces job
+progress and validation findings. The API owns authenticated access to recorded
+job state and results. Keep the shipped commands and protocol documented separately
+from planned integrations.
+
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.
