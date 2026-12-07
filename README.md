@@ -18,8 +18,8 @@ across works. C-USX is the direction for document interchange; reference linking
 is available today. `corpora convert` writes Text-Fabric bundles with the
 `corpora-core` converters.
 
-![GitHub Release](https://img.shields.io/github/v/release/exegia/homebrew-corpora?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/exegia/homebrew-corpora/release.yml?style=for-the-badge)
+![GitHub Release](https://img.shields.io/github/v/release/exegia/corpora-cli?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c)
+![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/exegia/corpora-cli/release.yml?style=for-the-badge)
 ![Static Badge](https://img.shields.io/badge/license-MIT-black?style=for-the-badge)
 ![Static Badge](https://img.shields.io/badge/homebrew-exegia%2Fcorpora%2Fcli-black?style=for-the-badge)
 
@@ -48,10 +48,11 @@ released CLI command.
 ## Installation
 
 Install with [Homebrew](https://brew.sh) — one command, no separate tap step:
-Homebrew taps [`exegia/corpora`](https://github.com/exegia/homebrew-corpora)
+Homebrew taps [`exegia/corpora`](https://github.com/exegia/corpora-cli)
 on the way in.
 
 ```bash
+brew tap exegia/corpora https://github.com/exegia/corpora-cli.git
 brew install exegia/corpora/cli
 ```
 
@@ -73,17 +74,17 @@ formula), install with the one-liner:
 3. Links the same command into `~/.local/bin`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash
 ```
 
 ### Pin a release, or remove it later
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash -s -- --version vX.Y.Z
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --version vX.Y.Z
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --uninstall
 ```
 
 `python3.13` is required; `uv` is used when present (faster resolver), else
@@ -227,7 +228,7 @@ core (an unsupported or oversized archive) or a missing validator.
 
 `validate` answers "is the corpus internally sound?". Whether it faithfully
 represents the document it was converted from is what `schema` and `reconcile`
-check ([#41](https://github.com/exegia/homebrew-corpora/issues/41)).
+check ([#41](https://github.com/exegia/corpora-cli/issues/41)).
 
 ### Show
 
