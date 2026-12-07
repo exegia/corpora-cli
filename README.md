@@ -176,20 +176,24 @@ same command.
 
 <img src="docs/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
-### Hand off an EPUB job
+### Save EPUB progress and the full bundle
 
-`corpora epub-handoff` runs the protocol-v1 EPUB sidecar locally and sends job phases to
-the API under your signed-in account. Set `CORPORA_USER_TOKEN` to a Supabase user access
+`corpora convert` runs the EPUB converter locally. Add `--job-id` to send progress and
+the full bundle to the API under your signed-in account. Set `CORPORA_USER_TOKEN` to a Supabase user access
 token. Use the same job ID, source, output and conversion options when retrying.
 
 ```sh
 JOB_ID=$(uuidgen)
-corpora epub-handoff book.epub -o book-tf --job-id "$JOB_ID"
+corpora convert book.epub -o book-tf --job-id "$JOB_ID"
 ```
 
 Use `--api-url` to select an API deployment with the handoff endpoints (default
 `https://api.exegia.co`). `--repair` and `--max-slots` apply to the local converter.
-The command prints the job ID on success. The sibling `.book-tf.handoff/` directory
+The terminal prints the job ID on success. A client app can spawn
+`corpora sidecar convert` with those same arguments to stream JSON progress and
+receive the bundle endpoint, size and SHA-256 on success. [Client contract](docs/sidecar-protocol-v1.md#one-conversion-per-client-process).
+
+The sibling `.book-tf.handoff/` directory
 holds the receipt and, until completion is acknowledged, the full ZIP for retries.
 An interrupted conversion with no terminal sidecar result requires inspecting the
 local output before starting a new job. An interrupted transfer can be retried directly.

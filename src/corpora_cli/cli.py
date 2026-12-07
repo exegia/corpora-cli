@@ -46,8 +46,9 @@ an unsupported format, an existing output, missing corpora-core tools, a
 read core refuses, Click's own usage errors, and a bare `corpora`; 130 a
 cancelled conversion.
 
-Scripting contract: the only stdout of ``convert`` is the result path
-(``corpus=$(corpora convert ...)``); logs and decoration go to stderr.
+Scripting contract: without a job ID the only stdout of ``convert`` is the result path
+(``corpus=$(corpora convert ...)``). With a job ID it prints the completed job ID.
+Logs and decoration go to stderr.
 ``show`` prints its tables to stdout — they *are* the command's output —
 and degrades to plain text when piped (Rich drops colour on a non-tty;
 ``NO_COLOR`` is honoured). With ``--json``, ``validate`` and ``show`` print
@@ -59,7 +60,6 @@ from __future__ import annotations
 import contextlib
 import gc
 import json
-import queue
 import re
 import sys
 import tempfile
@@ -81,9 +81,10 @@ except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
 from corpora_cli import core_archive, core_tools, ui, workspace
+from corpora_cli.epub_handoff import HandoffError, handoff
 from corpora_cli.epub_runtime import DEFAULT_MAX_SLOTS
 from corpora_cli.references import app as references_app
-from corpora_cli.sidecar import EpubJobManager, JobError
+from corpora_cli.sidecar import JobError, run_epub_conversion
 from corpora_cli.sidecar import serve as serve_sidecar
 
 ui.style_typer_help()
@@ -101,6 +102,9 @@ app = typer.Typer(
 )
 
 app.add_typer(references_app)
+sidecar_app = typer.Typer(name="sidecar", invoke_without_command=True)
+app.add_typer(sidecar_app, help="Run commands for client apps or serve protocol-v1 requests.")
+DEFAULT_API = "https://api.exegia.co"
 
 
 @app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
@@ -223,70 +227,87 @@ def _infer_format(source: Path, declared: ConvertFormat | str | None) -> Convert
 
 
 def _default_output(source: Path) -> Path:
-    stem = _slugify(source.stem if source.is_file() else source.name) or "corpus"
+    stem = _slugify(source.name if source.is_dir() else source.stem) or "corpus"
     return Path.cwd() / f"{stem}-tf"
 
 
-def _run_epub_job(source: Path, output: Path, repair: bool, max_slots: int) -> None:
-    """Run one EPUB job through the sidecar's manager and exit with its outcome."""
-    manager = EpubJobManager()
-    request_id = "cli-" + uuid.uuid4().hex
+def _run_epub_job(
+    source: Path,
+    output: Path,
+    repair: bool,
+    max_slots: int,
+    *,
+    job_id: uuid.UUID | None = None,
+    api_url: str = DEFAULT_API,
+    machine: bool = False,
+) -> None:
+    def emit(event: dict[str, Any]) -> None:
+        if machine:
+            # Protocol-v1 envelopes remain private to the persistent transport.
+            frame = {k: v for k, v in event.items() if k not in ("protocol", "request_id")}
+            print(json.dumps(frame, ensure_ascii=False), flush=True)
+        elif event["type"] == "progress":
+            ui.note(f"{event['phase']}: {event['message']}")
+        elif event["type"] == "diagnostic":
+            member = event.get("location", {}).get("member")
+            message = f"{event['code']}: {event['message']}" + (f" ({member})" if member else "")
+            (ui.error if event["severity"] == "error" else ui.warn)(message)
+
     try:
-        accepted = manager.start(
-            request_id,
-            str(source.expanduser().absolute()),
-            str(output.expanduser().absolute()),
-            repair,
-            max_slots,
-        )
-    except JobError as error:
-        ui.error(error.message)
-        if error.code == "runtime_unavailable":
-            ui.note(_CORE_TOOLS_HINT)
-        invalid_request = {
+        if job_id is None:
+            result = run_epub_conversion(source, output, repair, max_slots, emit)
+        else:
+            receipt = handoff(source, output, job_id, api_url, repair, max_slots, emit)
+            job_url = f"{api_url.rstrip('/')}/v1/sidecar/epub/jobs/{job_id}"
+            result = {
+                "type": "finished",
+                "outcome": "succeeded",
+                "job_id": str(job_id),
+                "outputs": [
+                    {
+                        "kind": "tf_bundle",
+                        "bundle_url": job_url + "/bundle",
+                        "sha256": receipt["bundle_sha256"],
+                        "size": receipt["bundle_bytes"],
+                    }
+                ],
+            }
+    except (HandoffError, JobError, OSError, ValueError) as error:
+        code = error.code if isinstance(error, JobError) else "conversion_error"
+        message = error.message if isinstance(error, JobError) else str(error)
+        if code == "cancelled":
+            emit({"type": "finished", "outcome": "cancelled", "job_id": str(job_id), "outputs": []})
+            raise typer.Exit(130) from error
+        if machine:
+            frame = {"type": "error", "code": code, "message": message}
+            if job_id is not None:
+                frame["job_id"] = str(job_id)
+            emit(frame)
+        else:
+            ui.error(message)
+            if code == "runtime_unavailable":
+                ui.note(_CORE_TOOLS_HINT)
+        invalid = {
             "runtime_unavailable",
             "invalid_input",
             "invalid_output",
             "output_exists",
             "input_too_large",
         }
-        raise typer.Exit(2 if error.code in invalid_request else 1) from error
+        raise typer.Exit(2 if code in invalid else 1) from error
 
-    def show_event(event: dict[str, Any]) -> None:
-        if event["type"] == "progress":
-            ui.note(f"{event['phase']}: {event['message']}")
-        elif event["type"] == "diagnostic":
-            location = event.get("location", {})
-            member = location.get("member")
-            suffix = f" ({member})" if member else ""
-            message = f"{event['code']}: {event['message']}{suffix}"
-            (ui.error if event["severity"] == "error" else ui.warn)(message)
-
-    def wait_for_result() -> dict[str, Any]:
-        while True:
-            try:
-                event = manager.events.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            if event.get("job_id") != accepted["job_id"]:
-                continue
-            if event["type"] == "finished":
-                return event
-            show_event(event)
-
-    try:
-        result = wait_for_result()
-    except KeyboardInterrupt:
-        manager.cancel(accepted["job_id"])
-        result = wait_for_result()
-
+    emit(result)
     if result["outcome"] == "succeeded":
-        print(result["outputs"][0]["path"])
-        raise typer.Exit(0)
+        if not machine:
+            print(job_id if job_id else result["outputs"][0]["path"])
+        return
     if result["outcome"] == "cancelled":
         raise typer.Exit(130)
     error = result.get("error", {})
-    ui.error(str(error.get("message", "The EPUB conversion failed.")))
+    if not machine:
+        ui.error(error.get("message", "The EPUB conversion failed."))
+        if error.get("staging_path"):
+            ui.error(f"Inspect staging directory: {error['staging_path']}")
     raise typer.Exit(1)
 
 
@@ -318,6 +339,11 @@ def _run_core_converter(argv: list[str | Path], output: Path, label: str) -> Non
     raise typer.Exit(1)
 
 
+@sidecar_app.command(
+    help="Convert an EPUB for a client app. Stream one JSON event per line. "
+    "Add --job-id to save progress and the full bundle to the owner's account.",
+    context_settings={"allow_extra_args": True},
+)
 @app.command(context_settings={"allow_extra_args": True})
 def convert(
     ctx: typer.Context,
@@ -360,15 +386,26 @@ def convert(
             show_default=False,
         ),
     ] = None,
+    job_id: Annotated[
+        uuid.UUID | None,
+        typer.Option(
+            "--job-id",
+            help="EPUB: save progress and bundle to your account. Reuse the UUID on retry.",
+        ),
+    ] = None,
+    api_url: Annotated[
+        str | None, typer.Option("--api-url", help="API origin for --job-id.")
+    ] = None,
 ) -> None:
     """Convert an EPUB, TEI or PDF source into a Text-Fabric bundle.
 
+    EPUB supports --job-id for durable owner progress and bundle retrieval.
     The work is done by the separate corpora-core converters. Options after
     `--` are passed to the TEI or PDF converter unchanged, for example
     `corpora convert scan.pdf -- --languages eng+heb`.
     """
     source = source.expanduser()
-    if not source.exists():
+    if not source.exists() and job_id is None:
         raise ui.fail(f"source not found: {source}")
     resolved_format = _infer_format(source, source_format)
     if source.is_dir() and resolved_format is not ConvertFormat.TEI:
@@ -376,12 +413,25 @@ def convert(
     passthrough = list(ctx.args)
     target = (output.expanduser() if output else _default_output(source)).absolute()
 
+    machine = ctx.meta.get("sidecar_convert", False)
+    if api_url is not None and job_id is None:
+        raise ui.fail("--api-url requires --job-id.")
+    if resolved_format is not ConvertFormat.EPUB and (machine or job_id is not None):
+        raise ui.fail("Sidecar conversion and --job-id currently support EPUB only.")
     if resolved_format is ConvertFormat.EPUB:
         if passthrough:
             raise ui.fail(
                 "EPUB conversion takes no extra converter options — use --repair and --max-slots."
             )
-        _run_epub_job(source, target, repair, max_slots or DEFAULT_MAX_SLOTS)
+        _run_epub_job(
+            source,
+            target,
+            repair,
+            max_slots or DEFAULT_MAX_SLOTS,
+            job_id=job_id,
+            api_url=api_url or DEFAULT_API,
+            machine=machine,
+        )
         return
 
     if repair:
@@ -414,7 +464,7 @@ def convert(
     _run_core_converter([*argv, *passthrough], target, "PDF")
 
 
-@app.command("epub-handoff")
+@app.command("epub-handoff", hidden=True)
 def epub_handoff(
     source: Annotated[Path, typer.Argument(dir_okay=False)],
     output: Annotated[Path, typer.Option("--output", "-o")],
@@ -424,13 +474,9 @@ def epub_handoff(
     max_slots: Annotated[int, typer.Option(min=1)] = DEFAULT_MAX_SLOTS,
 ) -> None:
     """Run a local EPUB sidecar and hand its progress and full bundle to your API account."""
-    from corpora_cli.epub_handoff import HandoffError, handoff
-
-    try:
-        handoff(source, output, job_id, api_url, repair, max_slots)
-    except (HandoffError, OSError, ValueError) as error:
-        raise ui.fail(str(error)) from error
-    print(str(job_id))
+    _run_epub_job(
+        source.expanduser(), output.expanduser(), repair, max_slots, job_id=job_id, api_url=api_url
+    )
 
 
 @app.command("convert-epub")
@@ -461,14 +507,15 @@ def convert_epub(
     _run_epub_job(source, output, repair, max_slots)
 
 
-@app.command()
+@sidecar_app.callback()
 def sidecar(
+    ctx: typer.Context,
     protocol: Annotated[
         int,
         typer.Option("--protocol", help="Sidecar protocol version."),
     ] = 1,
 ) -> int:
-    """Serve local EPUB jobs to a desktop client over newline-delimited JSON."""
+    """Run one client command or serve the persistent protocol-v1 stream."""
     if protocol != 1:
         message = {
             "protocol": 1,
@@ -478,7 +525,10 @@ def sidecar(
         }
         sys.stdout.buffer.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
         sys.stdout.buffer.flush()
-        return 2
+        raise typer.Exit(2)
+    if ctx.invoked_subcommand:
+        ctx.meta["sidecar_convert"] = True
+        return 0
     return serve_sidecar()
 
 
