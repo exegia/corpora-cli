@@ -28,7 +28,7 @@
 # falls back to the venv module + pip. POSIX sh, shellcheck-clean.
 set -eu
 
-REPO="exegia/homebrew-corpora"
+REPO="exegia/corpora-cli"
 PREFIX="${CORPORA_HOME:-$HOME/.corpora}"
 VENV="$PREFIX/venv"
 LOCAL_BIN="${CORPORA_BIN:-$HOME/.local/bin}"
@@ -59,7 +59,7 @@ die() {
 
 usage() {
   cat <<EOF
-Usage: curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash
+Usage: curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash
 
 Installs corpora (and, for releases that ship them, corpora-api and cf-mcp) into $HOME/.local/bin from a
 release-tag tarball (latest by default), into its own virtualenv.
