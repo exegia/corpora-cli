@@ -11,11 +11,12 @@ export function ValidateScreen(props: { app: Store }) {
   return (
     <View class={compact() ? "gap-4" : "gap-5"}>
       <Button onPress={() => app.navigate("browse")}><Text class="text-foreground">Browse sections →</Text></Button>
-      <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
+      <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.setCorpus} disabled={app.busy()} placeholder="a bundle directory, or a .zip / .corpus archive" />
       <Action title="Check corpus" busy={app.busy} onPress={app.validate} />
       <If when={app.verdict()}>
         {(result) => (
           <View class="gap-2">
+            <If when={result().valid === true}><Text class="font-bold text-foreground">[✓] Corpus is valid</Text></If>
             <If when={result().valid !== true}><Text class="bg-destructive text-background font-bold">[!] Corpus validation failed</Text></If>
             <Lines title="Reasons" lines={() => ((result().reasons ?? []) as unknown[]).map(String)} />
             <Lines title="Checks" lines={() => recordLines(result().checks)} />
