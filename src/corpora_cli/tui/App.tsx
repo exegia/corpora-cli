@@ -65,7 +65,7 @@ function ScreenTab(props: { name: Screen; title: string; current: () => Screen; 
     <Button role="tab" accessibilityLabel={props.title} selected={props.current() === props.name}
       onPress={() => props.onSelect(props.name)}
       class="flex-row px-2 py-1 selected:bg-primary hover:bg-muted focus:bg-accent">
-      <Text class="flex-1 text-foreground font-semibold">{narrow() ? `[${number}] ${short}` :
+      <Text class="flex-1 text-foreground font-semibold">{narrow() ? (windowSize().width >= 520 ? props.title : short) :
         `${props.current() === props.name ? "> " : "  "}${props.title}`}</Text>
       <If when={!narrow()}><Text class="text-muted-foreground">{`[${number}]`}</Text></If>
     </Button>
@@ -126,7 +126,6 @@ function App() {
   const compact = () => windowSize().width < 800;
   // At the terminal's default cell size the rail grows from 22 to 26 columns.
   const railWidth = () => Math.min(208, Math.max(176, windowSize().width * 0.20));
-  const manualOpen = signal(env.files.length === 0);
   const filterOpen = signal(false);
   const helpOpen = signal(false);
   const phase = signal("");
@@ -455,7 +454,6 @@ function App() {
   }
   function togglePath() {
     if (pickerOpen()) { pickerOpen.set(false); return; }
-    manualOpen.set(true);
     openPicker();
   }
   function choosePath(path: string) {
@@ -463,13 +461,13 @@ function App() {
     pickerOpen.set(false);
   }
   function PathPicker() {
-    return <View class="gap-1 border-l border-border px-2 py-1 bg-browser">
-      <Text class="text-secondary font-bold bg-browser">Browse filesystem</Text>
+    return <View class="border border-border px-3 py-2 gap-2 bg-browser">
+      <Button accessibilityLabel="Close browser" class="self-start" onPress={() => pickerOpen.set(false)}><Text class="text-muted-foreground">← Back to import</Text></Button>
       <Text class="text-muted-foreground">{directory()}</Text>
       <If when={pickerMessage()}><Text class="text-destructive">{pickerMessage()}</Text></If>
       <If when={loadingFolder()}><Text>Opening folder…</Text></If>
       <If when={directory() && !loadingFolder()}>
-        <View class="flex-row flex-wrap gap-2">
+        <View class="flex-row flex-wrap gap-4">
           <Button disabled={directory() === parentDirectory()} onPress={() => visitFolder(parentDirectory())}><Text>↑ Parent folder</Text></Button>
           <Button onPress={() => choosePath(directory())}><Text>Use this folder</Text></Button>
         </View>
@@ -487,7 +485,7 @@ function App() {
           <Button disabled={(page() + 1) * pageSize >= matches().length} onPress={() => page.set(page() + 1)}><Text>Next</Text></Button>
         </View></If>
       </If>
-      <Button onPress={() => pickerOpen.set(false)}><Text>Close browser</Text></Button>
+
     </View>;
   }
   const selectedFile = () => env.files.find(file => file.name === source());
@@ -504,7 +502,7 @@ function App() {
   }
   const shortcuts = () => {
     switch (screen()) {
-      case "convert": return ["o      Open path", "Space  Toggle file", "c      Convert → TF", "/      Filter"];
+      case "convert": return ["o      Browse files", "Space  Toggle file", "c      Convert → TF", "/      Filter"];
       case "queue": return failure() ? ["r      Retry job", "l      Toggle log"] : ["l      Toggle log"];
       case "validate": return ["v      Check corpus", "4      Validation"];
       default: return ["Tab    Switch control", "Enter  Inspect"];
@@ -518,7 +516,7 @@ function App() {
     "o": () => { if (screen() === "convert") togglePath(); },
     "1": () => navigate("convert"), "2": () => navigate("queue"),
     "3": () => navigate("jobs"), "4": () => navigate("validate"), "t": toggleTheme,
-    "c": () => { if (screen() === "convert") convert(); },
+    "c": () => { if (screen() === "convert" && !pickerOpen() && source().trim()) convert(); },
     "r": () => { if (screen() === "queue" && failure()) retry(); },
     "l": () => { if (screen() === "queue") showLog.set(!showLog()); },
   }, {when:"notEditing"});
@@ -569,15 +567,15 @@ function App() {
     return (
           <View class="flex-1 border" classList={{"border-destructive": screen() === "queue" && Boolean(failure()), "border-primary": !(screen() === "queue" && failure())}}>
             <View class="flex-row items-center px-2 py-1 gap-2 bg-muted border-b border-border">
-              <Text class={screen() === "queue" && failure() ? "bg-destructive text-background" : "bg-primary text-primary-foreground"}>{screen() === "queue" && failure() ? "ERR" : "FOCUS"}</Text>
+              <If when={screen() !== "convert"}><Text class={screen() === "queue" && failure() ? "bg-destructive text-background" : "bg-primary text-primary-foreground"}>{screen() === "queue" && failure() ? "ERR" : "FOCUS"}</Text></If>
               <If when={screen() === "convert"} else={<Text class="flex-1 font-bold text-foreground">{heading()}</Text>}>
-                <Text class="flex-1 font-bold text-foreground bg-browser">SOURCE FILE BROWSER</Text>
+                <Text class="flex-1 font-bold text-foreground">{pickerOpen() ? "File browser" : "Source file or folder"}</Text>
               </If>
               <If when={screen() === "jobs"}><Text class="text-secondary">{`${results().length} READY`}</Text></If>
             </View>
             <Scroll class="flex-1">
               <View class="px-3 py-2 gap-2">
-        <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !isEpub()))}>
+        <If when={env.inRex && screen() === "validate"}>
           <Checkbox
             checked={usePane()}
             onChange={({ checked }) => usePane.set(checked)}
@@ -590,30 +588,10 @@ function App() {
 
           <If when={screen() === "convert"}>
             <View class={compact() ? "gap-4" : "gap-5"}>
-              <View class="bg-browser py-2 gap-2">
-                <Button accessibilityLabel="Filter files" onPress={() => filterOpen.set(!filterOpen())} class="self-start">
-                  <Text class="text-muted-foreground">{`[/] Filter: ${filter() || "*"}   (${env.files.length} entries, ${selected().length || (source() ? 1 : 0)} selected)`}</Text>
-                </Button>
-                <If when={filterOpen()}><Field label="Filename filter" value={filter} onChange={filter.set} placeholder="Type to filter" /></If>
-                <View class="flex-row border-b border-border px-1 py-1 bg-browser">
-                  <Text class="flex-1 text-muted-foreground bg-browser">SEL   FILENAME</Text>
-                  <If when={!compact()}><Text class="text-muted-foreground bg-browser">TYPE     SIZE     STATUS</Text></If>
-                </View>
-                <Each of={env.files.filter(file => file.name.toLowerCase().includes(filter().toLowerCase()))} key={(file) => file.name}>
-                  {(file) => <Button onPress={() => toggleFile(file().name)} accessibilityLabel={file().name}
-                    class="flex-row px-1 hover:bg-muted focus:bg-accent" classList={{"bg-primary": source() === file().name}}>
-                    <Text class="flex-1 text-foreground">{`${source() === file().name ? ">[x]" : selected().includes(file().name) ? " [x]" : " [ ]"}  ${file().name}`}</Text>
-                    <If when={!compact()}><Text class="text-muted-foreground">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}  LOCAL`}</Text></If>
-                  </Button>}
-                </Each>
-                <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start">
-                  <Text class="text-muted-foreground">[o] Open path</Text>
-                </Button>
-                <If when={manualOpen()}><View class="gap-1">
-                  <Text class="text-muted-foreground">Source file or folder</Text>
-                  <Input accessibilityLabel="Source file or folder" value={source()} placeholder="Type or paste a path"
+              <If when={!pickerOpen()}><View class="gap-2">
+                  <Input accessibilityLabel="Source file or folder" value={source()} placeholder="Type a path…"
                     onChange={({value}) => editPath(value)} onBlur={() => { dismissCompletion(); cachedDirectory = undefined; }}
-                    class="border border-border focus:border-primary bg-muted px-3 py-2 text-foreground" />
+                    class="border border-border focus:border-primary bg-card px-3 py-2 text-foreground" />
                   <If when={suggestions().length > 0}><View class="bg-muted px-2 py-1">
                     <Each of={suggestions().slice(Math.floor(highlighted() / 5) * 5, Math.floor(highlighted() / 5) * 5 + 5)} key={entry => entry.name}>
                       {entry => <Text classList={{"bg-primary text-primary-foreground": suggestions()[highlighted()]?.name === entry().name}}>
@@ -622,14 +600,36 @@ function App() {
                     </Each>
                     <Text class="text-muted-foreground">↑↓ Select   Tab Complete   Esc Dismiss</Text>
                   </View></If>
-                  <If when={pickerOpen()} else={<Button onPress={openPicker}><Text>Browse folders…</Text></Button>}><PathPicker /></If>
-                </View></If>
-              </View>
-              <Button accessibilityLabel="Conversion options" onPress={() => optionsOpen.set(!optionsOpen())} class="self-start">
+                <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start px-1">
+                  <Text class="text-secondary">Browse files…  [o]</Text>
+                </Button>
+              </View></If>
+              <If when={pickerOpen()}><PathPicker /></If>
+              <If when={!pickerOpen() && env.files.length > 0}><View class="gap-1">
+                <View class="flex-row items-center gap-2">
+                  <Text class="flex-1 text-muted-foreground">In this folder</Text>
+                  <Button accessibilityLabel="Filter files" onPress={() => filterOpen.set(!filterOpen())}><Text>Filter  [/]</Text></Button>
+                </View>
+                <If when={filterOpen()}><Field label="Filename filter" value={filter} onChange={filter.set} placeholder="Filter files" /></If>
+                <Each of={env.files.filter(file => file.name.toLowerCase().includes(filter().toLowerCase()))} key={(file) => file.name}>
+                  {(file) => <Button onPress={() => toggleFile(file().name)} accessibilityLabel={file().name}
+                    class="flex-row px-1 hover:bg-muted focus:bg-accent" classList={{"bg-primary": source() === file().name}}>
+                    <Text class="flex-1 text-foreground">{`${source() === file().name ? ">[x]" : selected().includes(file().name) ? " [x]" : " [ ]"}  ${file().name}`}</Text>
+                    <If when={!compact()}><Text class="text-muted-foreground">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}`}</Text></If>
+                  </Button>}
+                </Each>
+              </View></If>
+              <If when={!pickerOpen() && source().trim()}><Button accessibilityLabel="Conversion options" onPress={() => optionsOpen.set(!optionsOpen())} class="self-start">
                 <Text class="text-muted-foreground">{optionsOpen() ? "▾ Conversion options" : "▸ Conversion options"}</Text>
-              </Button>
-              <If when={optionsOpen()}>
+              </Button></If>
+              <If when={!pickerOpen() && source().trim() && optionsOpen()}>
                 <View class="border-l border-border pl-3 gap-2">
+                  <If when={env.inRex && !isEpub()}>
+                    <Checkbox checked={usePane()} onChange={({ checked }) => usePane.set(checked)}
+                      accessibilityLabel="Run in a Rex pane" class="self-start flex-row items-center gap-2 py-1">
+                      <Text>Run in a Rex pane</Text>
+                    </Checkbox>
+                  </If>
                   <Field label={selected().length > 1 ? "Batch output parent folder" : "Output folder"} value={output} onChange={output.set}
                     placeholder={source().trim() ? defaultOutput(resolvePath(source(), env)) : "Beside the source file"} />
                   <If when={isEpub()}>
@@ -643,7 +643,7 @@ function App() {
                   </If>
                 </View>
               </If>
-              <If when={isEpub()}>
+              <If when={!pickerOpen() && optionsOpen() && isEpub()}>
                 <Checkbox checked={saveJob()} onChange={({ checked }) => saveJob.set(checked)}
                   accessibilityLabel="Save to my account" class="self-start flex-row items-center gap-2 py-1">
                   <Text>Save progress and ZIP to my account</Text>
@@ -745,15 +745,15 @@ function App() {
           </If>
               </View>
             </Scroll>
-            <If when={screen() === "convert"}>
-              <View class="border-t border-border bg-browser px-2 py-1 gap-2 flex-row items-center flex-wrap">
-                <Text class="flex-1 text-muted-foreground bg-browser">{`Format: [Text-Fabric]  Dest: ${destination() || "—"}`}</Text>
+            <If when={screen() === "convert" && !pickerOpen() && source().trim()}>
+              <View class="border-t border-border px-2 py-1 gap-2 flex-row items-center flex-wrap">
+                <Text class="flex-1 text-muted-foreground">{`Save to ${destination()}`}</Text>
                 <Button accessibilityLabel="Start conversion" disabled={busy()} onPress={convert} class="bg-primary px-2 py-1">
                   <Text class="text-primary-foreground">{source() ? `[c] Convert ${selected().length || 1} selected` : "[c] Convert → TF"}</Text>
                 </Button>
               </View>
             </If>
-            <If when={compact()}><Inspector /></If>
+            <If when={compact() && screen() !== "convert"}><Inspector /></If>
           </View>
     );
   }
@@ -761,13 +761,12 @@ function App() {
   return (
     <View class="flex-1 p-1 gap-1" style={{backgroundColor: token("background")}}>
       <View class="flex-row items-center border border-border px-2 gap-2" style={{backgroundColor: token("card")}}>
-        <Text style={{color: token("secondary")}} class="font-bold">[◈] CORPORA</Text>
+        <Text style={{color: token("secondary")}} class="font-bold">Corpora</Text>
         <If when={!compact() && env.version}><Text class="text-muted-foreground">{`TUI v${env.version}`}</Text></If>
-        <If when={!compact()}><Text class="flex-1 text-muted-foreground">{`WS: ${headerPath(env.cwd || ".")}   │   OUT: ${headerPath(destination() || "—")}`}</Text></If>
+        <If when={!compact()}><Text class="flex-1 text-muted-foreground">{`${headerPath(env.cwd || ".")}`}</Text></If>
         <Button onPress={toggleTheme} accessibilityLabel="Switch theme" class="px-2">
           <Text class="text-foreground">{`[t] ${colorScheme().toUpperCase()}`}</Text>
         </Button>
-        <Text class="text-muted-foreground">{`${Math.round(windowSize().width / 8)}×${Math.round(windowSize().height / 16)}${compact() ? "" : " · UTF-8"}`}</Text>
       </View>
       <View class="flex-1 gap-1" style={{flexDirection: compact() ? "column" : "row"}}>
         <View class={compact() ? "border border-border px-1" : "border border-border px-3 py-3 gap-2"} style={{backgroundColor: token("card"), width: compact() ? "100%" : railWidth(), flexDirection: compact() ? "row" : "column"}}>
@@ -784,7 +783,7 @@ function App() {
           </If>
         </View>
         <If when={compact()} else={
-          <View class="flex-1 flex-row gap-1"><MainPanel /><Inspector /></View>
+          <View class="flex-1 flex-row gap-1"><MainPanel /><If when={screen() !== "convert" || (optionsOpen() && source())}><Inspector /></If></View>
         }>
           <Scroll class="flex-1"><MainPanel /></Scroll>
         </If>
@@ -801,8 +800,8 @@ function App() {
         </Text>
       </If>
       <View class="flex-row border border-border bg-muted px-2 py-1">
-        <Text class="flex-1 text-muted-foreground">{`CTX: ${context()} │ ${compact() ? "" : "[1–4] Pane   "}${screen() === "convert" ? "[c] Convert   " : screen() === "queue" && attempt() ? (failure() ? "[r] Retry   " : "[l] Log   ") : ""}${compact() ? "↵ · [?]" : "Tab · ↵   [?] Help"}`}</Text>
-        <If when={!compact()}><Text class="text-muted-foreground">{`JOBS: ${running() ? 1 : 0} active · ${results().length} completed`}</Text></If>
+        <If when={screen() === "convert"} else={<Text class="flex-1 text-muted-foreground">{`CTX: ${context()} │ ${compact() ? "" : "[1–4] Pane   "}${screen() === "convert" ? "[c] Convert   " : screen() === "queue" && attempt() ? (failure() ? "[r] Retry   " : "[l] Log   ") : ""}${compact() ? "↵ · [?]" : "Tab · ↵   [?] Help"}`}</Text>}><Text class="flex-1 text-muted-foreground">Tab  Move     Enter  Select     ?  Help</Text></If>
+        <If when={!compact() && (running() || results().length > 0)}><Text class="text-muted-foreground">{`JOBS: ${running() ? 1 : 0} active · ${results().length} completed`}</Text></If>
       </View>
     </View>
   );

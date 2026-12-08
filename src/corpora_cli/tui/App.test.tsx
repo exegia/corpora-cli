@@ -170,10 +170,11 @@ test("a cleanup failure identifies the staging directory", () => {
 test("conversion options follow the source format", async () => {
   const app = (await openFaked()) ?? (await open("./App.tsx"));
   expect(app.texts()).not.toContain("Output folder");
+  await app.type("label:Source file or folder", "book");
   await app.press("label:Conversion options");
   await app.waitFor("text:Output folder");
   expect(app.texts()).not.toContain("Repair EPUB validation errors");
-  await app.type("label:Source file or folder", "book.epub");
+  await app.type("label:Source file or folder", ".epub");
   await app.waitFor("text:Repair EPUB validation errors");
   await app.press("label:Save to my account");
   await app.waitFor("text:Job ID");
@@ -201,6 +202,6 @@ test("Tab completes the highlighted path one component at a time", async () => {
   await app.keyboard.press("down");
   await app.waitFor("text:› Beta.epub");
   await app.keyboard.press("tab");
-  expect(app.texts()).toContain("Books/Beta.epub");
+  expect(app.texts()).toContain("Save to Books/Beta-tf");
   expect(app.texts()).not.toContain("↑↓ Select   Tab Complete   Esc Dismiss");
 });
