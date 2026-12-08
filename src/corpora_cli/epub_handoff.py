@@ -30,9 +30,7 @@ class RemoteError(HandoffError):
         super().__init__(f"Handoff request returned HTTP {status}")
 
 
-def request(
-    method: str, url: str, *, token: str | None = None, payload=None, file: Path | None = None
-) -> dict[str, Any]:
+def connection_for(url: str):
     target = urlsplit(url)
     if target.username or target.password or target.fragment or not target.hostname:
         raise HandoffError("Invalid handoff URL")
@@ -42,6 +40,13 @@ def request(
         connection = http.client.HTTPConnection
     else:
         raise HandoffError("Handoff requires HTTPS or a loopback address")
+    return target, connection
+
+
+def request(
+    method: str, url: str, *, token: str | None = None, payload=None, file: Path | None = None
+) -> dict[str, Any]:
+    target, connection = connection_for(url)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     data = json.dumps(payload).encode() if payload is not None else None
     if data is not None:
@@ -323,3 +328,41 @@ def handoff(
         )
         archive.unlink()
         return completed
+
+
+def read_owner_job(job: UUID, api: str, output: Path | None) -> dict:
+    token = os.environ.get("CORPORA_USER_TOKEN")
+    if not token:
+        raise HandoffError("Set CORPORA_USER_TOKEN to your signed-in user's access token")
+    url = f"{api.rstrip('/')}/v1/sidecar/epub/jobs/{job}"
+    if output is None:
+        return request("GET", url, token=token)
+    if os.path.lexists(output):
+        raise HandoffError("Choose a new filename for the bundle ZIP")
+    ticket = request("GET", url + "/bundle", token=token)
+    target, connection = connection_for(ticket["download_url"])
+    conn = connection(target.hostname, target.port, timeout=120)
+    try:
+        # Only the ticket request carries a bearer. Publish the file once verified.
+        conn.request("GET", target.path + ("?" + target.query if target.query else ""))
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RemoteError(response.status)
+        with tempfile.NamedTemporaryFile(dir=output.parent) as tmp:
+            size = 0
+            sha = hashlib.sha256()
+            while chunk := response.read(1 << 20):
+                size += len(chunk)
+                if size > ticket["size"]:
+                    raise HandoffError("Bundle exceeds the ticket size")
+                sha.update(chunk)
+                tmp.write(chunk)
+            if size != ticket["size"] or sha.hexdigest() != ticket["sha256"]:
+                raise HandoffError("Bundle integrity check failed")
+            tmp.flush()
+            os.link(tmp.name, output)
+    except http.client.HTTPException as error:
+        raise HandoffError("Download interrupted; retry with the same job ID") from error
+    finally:
+        conn.close()
+    return {"job_id": str(job), "path": str(output), "size": size, "sha256": sha.hexdigest()}
