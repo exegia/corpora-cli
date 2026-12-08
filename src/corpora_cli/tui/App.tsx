@@ -16,6 +16,7 @@ import {
   resolvePath,
   type Section,
   sectionRows,
+  sidecarError,
   validateArgs,
 } from "./src/commands";
 
@@ -184,7 +185,8 @@ function App() {
         try { event = JSON.parse(line); } catch { return; }
         if (saving && event.job_id) jobId.set(event.job_id);
         if (event.type === "finished") outcome = event.outcome;
-        if (event.type === "error" || event.error) detail = event.error?.message || event.message;
+        if (event.type === "error" || event.error) detail = sidecarError(event.error || event);
+        if (event.outcome === "cancelled") detail = "Conversion cancelled.";
         const message = event.phase || event.message || detail;
         if (message) log.update((lines) => [...lines.slice(-199), message]);
       });

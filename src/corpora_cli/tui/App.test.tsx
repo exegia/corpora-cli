@@ -8,6 +8,7 @@ import {
   recordLines,
   resolvePath,
   sectionRows,
+  sidecarError,
 } from "./src/commands";
 
 const env = { cwd: "/work", home: "/home/me", inRex: false };
@@ -152,4 +153,9 @@ test("reopened Jobs screen checks owner progress and saves the ZIP", async () =>
   await app.type("label:Save ZIP as", "/tmp/edition.zip");
   await app.press("Download bundle");
   await app.waitFor("text:Saved 128 bytes to /tmp/edition.zip");
+});
+
+test("a cleanup failure identifies the staging directory", () => {
+  expect(sidecarError({ code: "cleanup_incomplete", message: "Cleanup failed.", staging_path: "/tmp/stage" }))
+    .toBe("cleanup_incomplete: Cleanup failed. Inspect staging directory: /tmp/stage");
 });
