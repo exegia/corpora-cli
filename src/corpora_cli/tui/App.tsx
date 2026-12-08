@@ -121,6 +121,8 @@ function App() {
   const status = signal("");
   const failed = signal(false);
   const compact = () => windowSize().width < 800;
+  // At the terminal's default cell size the rail grows from 22 to 26 columns.
+  const railWidth = () => Math.min(208, Math.max(176, windowSize().width * 0.20));
   const phase = signal("");
   const attempt = signal("");
   const failure = signal("");
@@ -331,7 +333,7 @@ function App() {
 
   return (
     <View class="flex-1" style={{backgroundColor: token("background")}}>
-      <View class="flex-row items-center px-2 py-1 gap-2" style={{backgroundColor: token("card")}}>
+      <View class="flex-row items-center px-4 py-2 gap-3" style={{backgroundColor: token("card")}}>
         <Text style={{color: token("secondary")}} class="font-bold">[◈] CORPORA</Text>
         <If when={!compact()}><Text class="flex-1 text-muted-foreground">{`WS: ${env.cwd || "."}   │   OUT: ${destination() || "—"}`}</Text></If>
         <Button onPress={toggleTheme} accessibilityLabel="Switch theme" class="px-2">
@@ -339,22 +341,22 @@ function App() {
         </Button>
       </View>
       <View class="flex-1" style={{flexDirection: compact() ? "column" : "row"}}>
-        <View class="p-2" style={{backgroundColor: token("card"), width: compact() ? "100%" : 128, flexDirection: compact() ? "row" : "column"}}>
+        <View class={compact() ? "px-2 py-1" : "px-4 py-4 gap-2"} style={{backgroundColor: token("card"), width: compact() ? "100%" : railWidth(), flexDirection: compact() ? "row" : "column"}}>
           <If when={!compact()}><Text style={{color: token("secondary")}} class="font-bold">PANE [1–4]</Text></If>
           <ScreenTab name="convert" title="Import" current={screen} onSelect={navigate} />
           <ScreenTab name="queue" title="Queue" current={screen} onSelect={navigate} />
           <ScreenTab name="jobs" title="Completed" current={screen} onSelect={navigate} />
           <ScreenTab name="validate" title="Validation" current={() => screen() === "browse" ? "validate" : screen()} onSelect={navigate} />
           <If when={!compact()}>
-            <View class="mt-4 gap-1"><Text style={{color: token("secondary")}} class="font-bold">KEYMAP</Text>
+            <View class="mt-6 gap-2"><Text style={{color: token("secondary")}} class="font-bold">KEYMAP</Text>
               <Text class="text-muted-foreground">1–4  Pane</Text><Text class="text-muted-foreground">Tab  Move</Text>
               <Text class="text-muted-foreground">↵    Select</Text><Text class="text-muted-foreground">t    Theme</Text>
             </View>
           </If>
         </View>
         <Scroll class="flex-1">
-          <View class="p-2 gap-2" style={{flexDirection: compact() ? "column" : "row", minHeight: compact() ? 0 : Math.max(180, windowSize().height - 56)}}>
-          <View class="flex-1 gap-2 border border-primary p-3">
+          <View class={compact() ? "px-2 py-3 gap-4" : "px-4 py-4 gap-5"} style={{flexDirection: compact() ? "column" : "row", minHeight: compact() ? 0 : Math.max(180, windowSize().height - 56)}}>
+          <View class={compact() ? "flex-1 gap-3 border border-primary p-3" : "flex-1 gap-4 border border-primary p-5"}>
         <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !isEpub()))}>
           <Checkbox
             checked={usePane()}
@@ -367,7 +369,7 @@ function App() {
         </If>
 
           <If when={screen() === "convert"}>
-            <View class="gap-4">
+            <View class={compact() ? "gap-4" : "gap-5"}>
               <Text class="font-bold text-foreground py-2">SOURCE FILE BROWSER</Text>
               <If when={env.files.length > 0}>
                 <Field label="Filter files" value={filter} onChange={filter.set} placeholder="Filename" />
@@ -440,7 +442,7 @@ function App() {
           </If>
 
           <If when={screen() === "jobs"}>
-            <View class="gap-4">
+            <View class={compact() ? "gap-4" : "gap-5"}>
               <Text class="font-bold text-foreground py-2">COMPLETED TEXT-FABRIC DATASETS</Text>
               <If when={!results().length}><Text class="text-muted-foreground">No local results yet. Reopen a saved job by ID below.</Text></If>
               <Each of={results()} key={(row) => row.path}>
@@ -468,7 +470,7 @@ function App() {
           </If>
 
           <If when={screen() === "validate"}>
-            <View class="gap-4">
+            <View class={compact() ? "gap-4" : "gap-5"}>
               <Text class="font-bold text-foreground py-2">VALIDATION INSPECTOR</Text>
               <Button onPress={() => navigate("browse")}><Text class="text-foreground">Browse sections →</Text></Button>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
@@ -486,7 +488,7 @@ function App() {
           </If>
 
           <If when={screen() === "browse"}>
-            <View class="gap-4">
+            <View class={compact() ? "gap-4" : "gap-5"}>
               <Text class="font-bold text-foreground py-2">TEXT &amp; SECTION INSPECTOR</Text>
               <Button onPress={() => navigate("validate")}><Text class="text-foreground">← Validation checks</Text></Button>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
@@ -520,7 +522,7 @@ function App() {
             </View>
           </If>
           </View>
-          <View class="border border-border p-3 gap-2" style={{backgroundColor: token("card"), width: compact() ? "100%" : 208}}>
+          <View class={compact() ? "border border-border p-3 gap-3" : "border border-border p-4 gap-4"} style={{backgroundColor: token("card"), width: compact() ? "100%" : 208}}>
             <Text style={{color: token("secondary")}} class="font-bold">{`INSPECTOR · ${({convert:"FILE",queue:failure() ? "RECOVERY" : "JOB",jobs:"OUTPUT",validate:"VALIDATION",browse:"NODE"})[screen()]}`}</Text>
             <Text class="text-muted-foreground">{screen() === "convert" ? "SELECTED SOURCE" : screen() === "queue" ? "ACTIVE TARGET" : "DATASET"}</Text>
             <Text class="text-foreground">{screen() === "convert" ? source() || "Select a source file." : screen() === "queue" ? destination() || "—" : corpus() || "—"}</Text>
