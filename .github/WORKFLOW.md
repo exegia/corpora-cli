@@ -30,6 +30,8 @@ Two uses of the same version series therefore coexist:
   against the branch name by the guard, read by `make tag-release` after the
   merge.
 
+When a feature merges to production, update the [CLI guide](https://docs.exegia.co/cli) in [corpora-docs](https://github.com/exegia/corpora-docs). Verify its installation and command examples against the released CLI.
+
 ## Feature branches
 
 Named `<type>/<slug>` — `feat`, `fix`, `chore`, `docs`, `ci`, `refactor`,

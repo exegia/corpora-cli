@@ -8,7 +8,7 @@ nothing in the recording is anyone else's text.
 
 Usage::
 
-    uv run python docs/sample_epub.py /tmp/corpora-docs/field-guide.epub
+    uv run python recordings/sample_epub.py /tmp/corpora-docs/field-guide.epub
 """
 
 from __future__ import annotations
