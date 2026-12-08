@@ -172,6 +172,15 @@ test("conversion options follow the source format", async () => {
   await app.press("label:Save to my account");
   await app.waitFor("text:Job ID");
   await app.press("label:Conversion options");
-  await app.waitFor("text:Start conversion");
+  await app.waitFor("label:Start conversion");
   expect(app.texts()).not.toContain("Output folder");
+});
+
+test("desktop focus frame and keymap reach the bottom of the terminal", async () => {
+  if (await openFaked()) return; // Cell snapshots are available on the TUI target.
+  const app = await open("./App.tsx", { width: 1024, height: 640 });
+  const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
+  const rows = snapshot.rows.map((row: { symbol: string }[]) => row.map(cell => cell.symbol).join(""));
+  expect(rows[38].includes("└")).toBe(true);
+  expect(rows.findIndex((row: string) => row.includes("KEYMAP")) > 25).toBe(true);
 });

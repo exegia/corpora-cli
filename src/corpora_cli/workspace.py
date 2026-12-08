@@ -93,6 +93,7 @@ def tui_environment() -> dict[str, str]:
     """The app's environment: this `corpora` first on PATH, and where it was started."""
     env = dict(os.environ)
     env["PATH"] = f"{corpora_command().parent}{os.pathsep}{env.get('PATH', '')}"
+    env["CORPORA_TUI_VERSION"] = _version()
     env["CORPORA_TUI_CWD"] = str(Path.cwd())
     # Only the launch directory's supported sources are offered as shortcuts.
     # Paths outside this list remain available through the manual source field.

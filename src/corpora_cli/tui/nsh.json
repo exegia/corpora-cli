@@ -12,6 +12,7 @@
       "env": [
         "HOME",
         "CORPORA_TUI_CWD",
+        "CORPORA_TUI_VERSION",
         "CORPORA_USER_TOKEN",
         "CORPORA_EPUB_CHECK_BIN",
         "CORPORA_EPUB_TO_TF_BIN",
