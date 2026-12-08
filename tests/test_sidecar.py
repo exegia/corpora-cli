@@ -3,6 +3,7 @@
 import json
 import os
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -341,6 +342,64 @@ def _process_exists(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+@pytest.mark.parametrize("tool", ["checker", "converter"])
+def test_interrupted_worker_reaps_its_own_tool(tmp_path, tools, tool):
+    # Run the worker without the sidecar's fallback supervisor. A cancelled
+    # worker must collect its immediate child, even if the child ignores TERM.
+    checker, converter = tools
+    stubborn = checker if tool == "checker" else converter
+    _script(
+        stubborn,
+        "import os, pathlib, signal, sys, time\n"
+        "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "marker = pathlib.Path(sys.argv[1]).with_suffix('.pid')\n"
+        "tmp = marker.with_suffix('.tmp')\n"
+        "tmp.write_text(str(os.getpid()))\n"
+        "tmp.replace(marker)\n"
+        "time.sleep(60)\n",
+    )
+    source = tmp_path / "book.epub"
+    source.write_bytes(b"valid")
+    worker = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "corpora_cli.epub_worker",
+            "--source",
+            str(source),
+            "--output",
+            str(tmp_path / "bundle"),
+            "--checker",
+            str(checker),
+            "--converter",
+            str(converter),
+            "--max-slots",
+            "100",
+        ],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+    )
+    try:
+        pid_file = source.with_suffix(".pid")
+        deadline = time.monotonic() + 5
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        pid = int(pid_file.read_text())
+        os.killpg(worker.pid, signal.SIGINT)
+        stdout, _ = worker.communicate(timeout=8)
+        assert worker.returncode == 0
+        assert json.loads(stdout.splitlines()[-1]) == {
+            "type": "worker_result",
+            "outcome": "cancelled",
+        }
+        assert not _process_exists(pid)
+    finally:
+        if worker.poll() is None:
+            os.killpg(worker.pid, signal.SIGKILL)
+            worker.wait()
 
 
 def test_sidecar_stops_descendants_that_ignore_sigterm_before_reporting_cancelled(tmp_path, tools):
