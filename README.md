@@ -257,17 +257,17 @@ codes are as for `validate`.
 corpora tui
 ```
 
-Opens Convert, Jobs, Validate and Browse screens in the terminal. The app is an
+Opens the Import, Queue, Completed and Validation panes. Press 1–4 to change panes outside text fields, or t to switch the terminal palette. The app is an
 [NSH](https://nsh.dev) app shipped inside this package; it runs the commands
 above and shows their results. NSH itself is separate: install it and put `nsh`
 on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
 so. Paths typed in the app are read against the directory it was started in.
 
-For an EPUB, **Convert** runs the local sidecar and shows its progress. To keep a
+Pick a supported file from the launch directory or enter its path in **Import**. **Queue** shows live activity and offers a retry on failure. To keep a
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and select **Save progress and ZIP to my account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Select **Open saved job** after conversion, or enter the ID in **Jobs** to check
+with the same source and output to retry. Open **Completed** after conversion, or enter a saved job ID there to check
 progress or save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 

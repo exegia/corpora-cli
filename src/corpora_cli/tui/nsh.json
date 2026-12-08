@@ -6,7 +6,9 @@
   "capabilities": {
     "application": true,
     "process": {
-      "execute": ["corpora"],
+      "execute": [
+        "corpora"
+      ],
       "env": [
         "HOME",
         "CORPORA_TUI_CWD",
@@ -21,8 +23,46 @@
         "CORPORA_REX_BIN",
         "REX_BLOCK",
         "REX_SERVER",
-        "REX_SESSION"
+        "REX_SESSION",
+        "CORPORA_TUI_SOURCES"
       ]
+    }
+  },
+  "appearance": "dark",
+  "theme": {
+    "cssVars": {
+      "dark": {
+        "background": "#0A0A0A",
+        "card": "#171717",
+        "foreground": "#E5E2E1",
+        "muted": "#171717",
+        "muted-foreground": "#C8C4D8",
+        "border": "#474555",
+        "primary": "#615FFF",
+        "primary-foreground": "#FFFFFF",
+        "accent": "#615FFF",
+        "accent-foreground": "#FFFFFF",
+        "secondary": "#E8B124",
+        "destructive": "#FFB4AB",
+        "ring": "#615FFF",
+        "radius": 0
+      },
+      "light": {
+        "background": "#FFFFFF",
+        "card": "#F6F3F2",
+        "foreground": "#1C1B1B",
+        "muted": "#F6F3F2",
+        "muted-foreground": "#474555",
+        "border": "#C8C4D8",
+        "primary": "#432DD7",
+        "primary-foreground": "#FFFFFF",
+        "accent": "#432DD7",
+        "accent-foreground": "#FFFFFF",
+        "secondary": "#795900",
+        "destructive": "#BA1A1A",
+        "ring": "#432DD7",
+        "radius": 0
+      }
     }
   }
 }

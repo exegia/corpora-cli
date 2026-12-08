@@ -1,6 +1,6 @@
 // The corpora terminal app: convert, validate and browse through the `corpora`
 // command. Run it with `corpora tui` (that is `nsh run App.tsx --target tui`).
-import { mount, Scroll, signal, Text, View } from "nsh";
+import { token, colorScheme, keymap, setColorScheme, windowSize, mount, Scroll, signal, Text, View } from "nsh";
 import { Button, Checkbox, Input } from "nsh/base";
 import process, { run, spawn } from "process";
 import {
@@ -22,7 +22,22 @@ import {
 
 const TEN_MINUTES = 600_000;
 
-function environment(): Environment {
+type SourceEntry = { name: string; size: number };
+function workspaceFiles(raw: string | undefined): SourceEntry[] {
+  try {
+    const rows = JSON.parse(raw || "[]");
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row.name === "string" && Number.isFinite(row.size)) : [];
+  } catch {
+    return [];
+  }
+}
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / 1048576).toFixed(1)} MiB`;
+}
+
+function environment(): Environment & { files: SourceEntry[] } {
   let env: Record<string, string> = {};
   try {
     env = process.env;
@@ -30,13 +45,14 @@ function environment(): Environment {
     // No process access on this platform: paths are used as typed.
   }
   return {
+    files: workspaceFiles(env.CORPORA_TUI_SOURCES),
     cwd: env.CORPORA_TUI_CWD ?? "",
     home: env.HOME ?? "",
     inRex: Boolean(env.REX_BLOCK || env.REX_SESSION),
   };
 }
 
-type Screen = "convert" | "validate" | "browse" | "jobs";
+type Screen = "convert" | "validate" | "browse" | "jobs" | "queue";
 
 function ScreenTab(props: { name: Screen; title: string; current: () => Screen; onSelect: (s: Screen) => void }) {
   return (
@@ -104,6 +120,21 @@ function App() {
   const busy = signal(false);
   const status = signal("");
   const failed = signal(false);
+  const compact = () => windowSize().width < 800;
+  const phase = signal("");
+  const attempt = signal("");
+  const failure = signal("");
+  let retryInput: { source: string; output: string; repair: boolean; save: boolean; id: string } | undefined;
+  function retry() {
+    if (!retryInput || busy()) return;
+    source.set(retryInput.source); output.set(retryInput.output); repair.set(retryInput.repair);
+    saveJob.set(retryInput.save); jobId.set(retryInput.id);
+    convert();
+  }
+  const running = signal(false);
+  const showLog = signal(true);
+  const filter = signal("");
+  const results = signal<{ path: string; job: string }[]>([]);
   const usePane = signal(false);
 
   // Convert
@@ -111,7 +142,7 @@ function App() {
   const output = signal("");
   const repair = signal(false);
   const optionsOpen = signal(false);
-  const completedJob = signal("");
+  const lookupId = signal("");
   const isEpub = () => /\.epub$/i.test(source().trim());
   const saveJob = signal(false);
   const jobId = signal("");
@@ -128,6 +159,10 @@ function App() {
   const node = signal<string[]>([]);
 
   function finish(message: string, isFailure: boolean) {
+    if (running()) {
+      running.set(false);
+      if (isFailure) failure.set(message);
+    }
     busy.set(false);
     failed.set(isFailure);
     status.set(message);
@@ -170,10 +205,19 @@ function App() {
   }
 
   function convert() {
+    if (busy()) return;
     if (source().trim() === "") return finish("Name a source: an EPUB, TEI or PDF file.", true);
     const args = convertArgs({ source: source(), output: output(), repair: isEpub() && repair() }, env);
     const target = args[3];
-    completedJob.set("");
+    retryInput = { source: source(), output: output(), repair: repair(), save: saveJob(), id: jobId() };
+    attempt.set(args[1]); phase.set(""); failure.set(""); running.set(true);
+    screen.set("queue");
+    function result(job: string) {
+      corpus.set(target);
+      lookupId.set(job);
+      results.update(rows => [{ path: target, job }, ...rows.filter(row => row.path !== target)]);
+      if (screen() === "queue") screen.set("jobs");
+    }
     status.set(`Converting to ${target}…`);
     if (isEpub()) {
       const argsForSidecar = ["sidecar", ...args];
@@ -183,14 +227,13 @@ function App() {
       let detail = "";
       stream(argsForSidecar, (code) => {
         if (code !== 0 || outcome !== "succeeded") return finish(detail || `Conversion failed (exit ${code}).`, true);
-        corpus.set(target);
-        if (saving) completedJob.set(jobId());
+        result(saving ? jobId() : "");
         finish(saving ? `Saved job ${jobId()}` : `Converted: ${target}`, false);
       }, (line) => {
         let event;
         try { event = JSON.parse(line); } catch { return; }
-        if (saving && event.job_id) jobId.set(event.job_id);
-        if (event.type === "progress") status.set(`Converting · ${event.phase}`);
+        if (saving && event.job_id) { jobId.set(event.job_id); if (retryInput) retryInput.id = event.job_id; }
+        if (event.type === "progress") { phase.set(event.phase); status.set(`Converting · ${event.phase}`); }
         if (event.type === "finished") outcome = event.outcome;
         if (event.type === "error" || event.error) detail = sidecarError(event.error || event);
         if (event.outcome === "cancelled") detail = "Conversion cancelled.";
@@ -202,7 +245,7 @@ function App() {
     const command = usePane() ? inRexPane(args, "convert") : args;
     stream(command, (code) => {
       if (code !== 0) return finish(`Conversion failed (exit ${code}).`, true);
-      corpus.set(target);
+      result("");
       finish(`Converted: ${target}`, false);
     });
   }
@@ -265,20 +308,54 @@ function App() {
   }
 
   function navigate(next: Screen) {
-    if (screen() === next) return;
+    if (screen() === next || running() && next !== "queue") return;
     screen.set(next);
     if (!busy()) { status.set(""); failed.set(false); }
   }
 
+  const context = () => ({convert:"Import",queue:"Queue",jobs:"Completed",validate:"Validation",browse:"Validation"})[screen()];
+  const destination = () => output().trim() ? resolvePath(output(), env) :
+    source().trim() ? defaultOutput(resolvePath(source(), env)) : "";
+  function pickSource(value: string) {
+    source.set(value); jobId.set("");
+    if (!busy()) status.set("");
+  }
+  function toggleTheme() { setColorScheme(colorScheme() === "dark" ? "light" : "dark"); }
+  keymap.bind({
+    "1": () => navigate("convert"), "2": () => navigate("queue"),
+    "3": () => navigate("jobs"), "4": () => navigate("validate"), "t": toggleTheme,
+    "c": () => { if (screen() === "convert") convert(); },
+    "r": () => { if (screen() === "queue" && failure()) retry(); },
+    "l": () => { if (screen() === "queue") showLog.set(!showLog()); },
+  }, {when:"notEditing"});
+
   return (
-    <View class="flex-1 bg-background px-4 py-2 gap-4">
-      <View class="flex-row items-center flex-wrap gap-2 py-2">
-        <Text class="font-bold text-cyan-400">Corpora</Text>
-        <ScreenTab name="convert" title="Convert" current={screen} onSelect={navigate} />
-        <ScreenTab name="jobs" title="Jobs" current={screen} onSelect={navigate} />
-        <ScreenTab name="validate" title="Validate" current={screen} onSelect={navigate} />
-        <ScreenTab name="browse" title="Browse" current={screen} onSelect={navigate} />
-        <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !/\.epub$/i.test(source().trim())))}>
+    <View class="flex-1" style={{backgroundColor: token("background")}}>
+      <View class="flex-row items-center px-2 py-1 gap-2" style={{backgroundColor: token("card")}}>
+        <Text style={{color: token("secondary")}} class="font-bold">[◈] CORPORA</Text>
+        <If when={!compact()}><Text class="flex-1 text-muted-foreground">{`WS: ${env.cwd || "."}   │   OUT: ${destination() || "—"}`}</Text></If>
+        <Button onPress={toggleTheme} accessibilityLabel="Switch theme" class="px-2">
+          <Text class="text-foreground">{`[t] ${colorScheme().toUpperCase()}`}</Text>
+        </Button>
+      </View>
+      <View class="flex-1" style={{flexDirection: compact() ? "column" : "row"}}>
+        <View class="p-2" style={{backgroundColor: token("card"), width: compact() ? "100%" : 128, flexDirection: compact() ? "row" : "column"}}>
+          <If when={!compact()}><Text style={{color: token("secondary")}} class="font-bold">PANE [1–4]</Text></If>
+          <ScreenTab name="convert" title="Import" current={screen} onSelect={navigate} />
+          <ScreenTab name="queue" title="Queue" current={screen} onSelect={navigate} />
+          <ScreenTab name="jobs" title="Completed" current={screen} onSelect={navigate} />
+          <ScreenTab name="validate" title="Validation" current={() => screen() === "browse" ? "validate" : screen()} onSelect={navigate} />
+          <If when={!compact()}>
+            <View class="mt-4 gap-1"><Text style={{color: token("secondary")}} class="font-bold">KEYMAP</Text>
+              <Text class="text-muted-foreground">1–4  Pane</Text><Text class="text-muted-foreground">Tab  Move</Text>
+              <Text class="text-muted-foreground">↵    Select</Text><Text class="text-muted-foreground">t    Theme</Text>
+            </View>
+          </If>
+        </View>
+        <Scroll class="flex-1">
+          <View class="p-2 gap-2" style={{flexDirection: compact() ? "column" : "row", minHeight: compact() ? 0 : Math.max(180, windowSize().height - 56)}}>
+          <View class="flex-1 gap-2 border border-primary p-3">
+        <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !isEpub()))}>
           <Checkbox
             checked={usePane()}
             onChange={({ checked }) => usePane.set(checked)}
@@ -288,17 +365,27 @@ function App() {
             <Text class="text-muted-foreground">Run in a Rex pane</Text>
           </Checkbox>
         </If>
-      </View>
 
-      <Scroll class="flex-1">
-        <View class="gap-3 p-1">
           <If when={screen() === "convert"}>
             <View class="gap-4">
-              <Text class="font-bold text-foreground py-2">Convert to Text-Fabric</Text>
-              <Field label="Source file or folder" value={source} onChange={(value) => {
-                source.set(value); jobId.set(""); completedJob.set(""); log.set([]);
-                if (!busy()) status.set("");
-              }} placeholder="Path to an EPUB, TEI or PDF" />
+              <Text class="font-bold text-foreground py-2">SOURCE FILE BROWSER</Text>
+              <If when={env.files.length > 0}>
+                <Field label="Filter files" value={filter} onChange={filter.set} placeholder="Filename" />
+                <View class="flex-row px-1 bg-muted">
+                  <Text class="flex-1 text-muted-foreground">SEL   FILENAME</Text>
+                  <If when={!compact()}><Text class="text-muted-foreground">TYPE     SIZE</Text></If>
+                </View>
+                <Scroll style={{maxHeight: 128}}>
+                  <Each of={env.files.filter(file => file.name.toLowerCase().includes(filter().toLowerCase()))} key={(file) => file.name}>
+                    {(file) => <Button onPress={() => pickSource(file().name)} accessibilityLabel={file().name}
+                      class="flex-row px-1 hover:bg-muted focus:bg-accent" classList={{"bg-primary": source() === file().name}}>
+                      <Text class="flex-1 text-foreground">{`${source() === file().name ? "> [x]" : "  [ ]"}  ${file().name}`}</Text>
+                      <If when={!compact()}><Text class="text-muted-foreground">{`${file().name.split(".").pop()?.toUpperCase()}   ${formatSize(file().size)}`}</Text></If>
+                    </Button>}
+                  </Each>
+                </Scroll>
+              </If>
+              <Field label="Source file or folder" value={source} onChange={pickSource} placeholder="Path to an EPUB, TEI or PDF" />
               <If when={source().trim() && !optionsOpen()}>
                 <Text class="text-muted-foreground">{`Output  ${resolvePath(output(), env) || defaultOutput(resolvePath(source(), env))}`}</Text>
               </If>
@@ -326,34 +413,54 @@ function App() {
                   accessibilityLabel="Save to my account" class="flex-row items-center gap-1">
                   <Text>Save progress and ZIP to my account</Text>
                 </Checkbox>
-                <If when={saveJob() && jobId() && !completedJob()}>
+                <If when={saveJob() && jobId()}>
                   <Text class="text-muted-foreground">{`Job ID  ${jobId()}`}</Text>
                 </If>
               </If>
               <Action title="Start conversion" busy={busy} onPress={convert} />
-              <If when={completedJob() && !busy()}>
-                <Button onPress={() => { jobId.set(completedJob()); navigate("jobs"); }}
-                  class="self-start px-2 py-1 bg-muted hover:bg-accent focus:bg-accent">
-                  <Text>Open saved job →</Text>
-                </Button>
-              </If>
-              <Lines title="Conversion activity" lines={log} />
             </View>
+          </If>
+
+          <If when={screen() === "queue"}>
+            <Text class="font-bold text-foreground">{failure() ? "CONVERSION HALTED" : "CONVERSION QUEUE → TEXT-FABRIC"}</Text>
+            <Text class="text-muted-foreground">{attempt() || "No conversions in this session."}</Text>
+            <If when={attempt()}>
+              <Text class="text-secondary">{failure() ? "[!] Failed" : running() ? `[▶] ${phase() || "Starting"}` : "[✓] Finished"}</Text>
+              <If when={phase()}>
+                <View class="flex-row flex-wrap gap-2">
+                  <Each of={["validating", "converting", "finalizing", ...(retryInput?.save ? ["uploading"] : [])]} key={(item) => item}>
+                    {(item) => <Text class="text-muted-foreground">{`${item() === phase() && failure() ? "[!]" : item() === phase() && running() ? "[▶]" : log().includes(item()) ? "[✓]" : "[ ]"} ${item()}`}</Text>}
+                  </Each>
+                </View>
+              </If>
+              <If when={failure()}><Text class="text-destructive">{failure()}</Text><Action title="Retry conversion" busy={busy} onPress={retry} /></If>
+              <Button onPress={() => showLog.set(!showLog())}><Text class="text-foreground">{showLog() ? "[l] Hide activity" : "[l] Show activity"}</Text></Button>
+              <If when={showLog()}><Lines title="ACTIVITY LOG" lines={log} /></If>
+            </If>
           </If>
 
           <If when={screen() === "jobs"}>
             <View class="gap-4">
-              <Text class="font-bold text-foreground py-2">Retrieve a saved conversion</Text>
-              <Field label="Saved job ID" value={jobId} onChange={jobId.set} placeholder="Paste the ID from a saved EPUB conversion" />
+              <Text class="font-bold text-foreground py-2">COMPLETED TEXT-FABRIC DATASETS</Text>
+              <If when={!results().length}><Text class="text-muted-foreground">No local results yet. Reopen a saved job by ID below.</Text></If>
+              <Each of={results()} key={(row) => row.path}>
+                {(row) => <Button onPress={() => { corpus.set(row().path); lookupId.set(row().job); }} class="hover:bg-muted focus:bg-accent">
+                  <Text class="text-foreground">{`${corpus() === row().path ? ">" : " "} [✓] ${row().path}`}</Text>
+                </Button>}
+              </Each>
+              <If when={results().length > 0}>
+                <Action title="Inspect dataset" busy={busy} onPress={() => navigate("validate")} />
+              </If>
+              <Field label="Saved job ID" value={lookupId} onChange={lookupId.set} placeholder="Paste the ID from a saved EPUB conversion" />
               <Action title="Check progress" busy={busy} onPress={() => {
-                if (!jobId().trim()) return finish("Enter the saved job ID.", true);
-                query(["sidecar", "job", jobId().trim()], (data) => `Job status: ${data.status}`);
+                if (!lookupId().trim()) return finish("Enter the saved job ID.", true);
+                query(["sidecar", "job", lookupId().trim()], (data) => `Job status: ${data.status}`);
               }} />
-              <If when={jobId().trim()}>
+              <If when={lookupId().trim()}>
                 <Field label="Save ZIP as" value={archive} onChange={archive.set} placeholder="edition.zip" />
                 <Action title="Download bundle" busy={busy} onPress={() => {
-                  if (!jobId().trim() || !archive().trim()) return finish("Enter the job ID and a new ZIP filename.", true);
-                  query(["sidecar", "job", jobId().trim(), "--output", resolvePath(archive(), env)],
+                  if (!lookupId().trim() || !archive().trim()) return finish("Enter the job ID and a new ZIP filename.", true);
+                  query(["sidecar", "job", lookupId().trim(), "--output", resolvePath(archive(), env)],
                     (data) => `Saved ${data.size} bytes to ${data.path}`);
                 }} />
               </If>
@@ -362,7 +469,8 @@ function App() {
 
           <If when={screen() === "validate"}>
             <View class="gap-4">
-              <Text class="font-bold text-foreground py-2">Validate a corpus</Text>
+              <Text class="font-bold text-foreground py-2">VALIDATION INSPECTOR</Text>
+              <Button onPress={() => navigate("browse")}><Text class="text-foreground">Browse sections →</Text></Button>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
               <Action title="Check corpus" busy={busy} onPress={validate} />
               <If when={verdict()}>
@@ -379,7 +487,8 @@ function App() {
 
           <If when={screen() === "browse"}>
             <View class="gap-4">
-              <Text class="font-bold text-foreground py-2">Browse corpus sections</Text>
+              <Text class="font-bold text-foreground py-2">TEXT &amp; SECTION INSPECTOR</Text>
+              <Button onPress={() => navigate("validate")}><Text class="text-foreground">← Validation checks</Text></Button>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
               <Action title="Load sections" busy={busy} onPress={browse} />
               <If when={sections().length > 0}>
@@ -410,8 +519,21 @@ function App() {
               <Lines title="Node types" lines={nodeTypes} />
             </View>
           </If>
-        </View>
-      </Scroll>
+          </View>
+          <View class="border border-border p-3 gap-2" style={{backgroundColor: token("card"), width: compact() ? "100%" : 208}}>
+            <Text style={{color: token("secondary")}} class="font-bold">{`INSPECTOR · ${({convert:"FILE",queue:failure() ? "RECOVERY" : "JOB",jobs:"OUTPUT",validate:"VALIDATION",browse:"NODE"})[screen()]}`}</Text>
+            <Text class="text-muted-foreground">{screen() === "convert" ? "SELECTED SOURCE" : screen() === "queue" ? "ACTIVE TARGET" : "DATASET"}</Text>
+            <Text class="text-foreground">{screen() === "convert" ? source() || "Select a source file." : screen() === "queue" ? destination() || "—" : corpus() || "—"}</Text>
+            <If when={screen() === "convert" && source()}>
+              <Text class="text-muted-foreground">TARGET FORMAT</Text><Text class="text-foreground">Text-Fabric (.tf)</Text>
+              <Text class="text-muted-foreground">DESTINATION</Text><Text class="text-foreground">{destination()}</Text>
+            </If>
+            <If when={screen() === "validate" && verdict()}><Lines title="DIAGNOSTICS" lines={() => (verdict()?.reasons as string[]) || []} /></If>
+            <If when={screen() === "jobs" && lookupId()}><Text class="text-muted-foreground">OWNER JOB</Text><Text class="text-foreground">{lookupId()}</Text></If>
+          </View>
+          </View>
+        </Scroll>
+      </View>
 
       <If when={status()}>
         <Text classList={{ "text-destructive": failed(), "text-foreground": !failed() }}>
@@ -419,7 +541,7 @@ function App() {
         </Text>
       </If>
       <View class="px-1 py-1">
-        <Text class="text-muted-foreground">Tab / Shift+Tab move · Enter select · Ctrl+C quit</Text>
+        <Text class="text-muted-foreground">{`CTX: ${context()} │ ${compact() ? "" : "[1–4] Pane   "}${screen() === "convert" ? "[c] Convert   " : screen() === "queue" && attempt() ? (failure() ? "[r] Retry   " : "[l] Log   ") : ""}Tab · ↵`}</Text>
       </View>
     </View>
   );

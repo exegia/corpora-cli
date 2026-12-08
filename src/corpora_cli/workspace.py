@@ -94,6 +94,22 @@ def tui_environment() -> dict[str, str]:
     env = dict(os.environ)
     env["PATH"] = f"{corpora_command().parent}{os.pathsep}{env.get('PATH', '')}"
     env["CORPORA_TUI_CWD"] = str(Path.cwd())
+    # Only the launch directory's supported sources are offered as shortcuts.
+    # Paths outside this list remain available through the manual source field.
+    sources = []
+    try:
+        with os.scandir() as entries:
+            for entry in entries:
+                if (
+                    Path(entry.name).suffix.lower() in {".epub", ".xml", ".tei", ".pdf"}
+                    and entry.is_file()
+                ):
+                    sources.append({"name": entry.name, "size": entry.stat().st_size})
+                    if len(sources) == 100:
+                        break
+    except OSError:
+        pass
+    env["CORPORA_TUI_SOURCES"] = json.dumps(sorted(sources, key=lambda item: item["name"]))
     return env
 
 

@@ -108,20 +108,20 @@ async function openFaked() {
   }
 }
 
-test("the three screens are reachable (also on a real terminal)", async () => {
+test("workspace navigation is reachable (also on a real terminal)", async () => {
   const app = (await openFaked()) ?? (await open("./App.tsx"));
   expect(app.texts()).toContain("Source file or folder");
-  await app.press("Validate");
+  await app.press("Validation");
   await app.waitFor("text:Corpus");
   expect(app.texts()).not.toContain("Source file or folder");
-  await app.press("Browse");
+  await app.press("Browse sections →");
   await app.waitFor("text:Load sections");
 });
 
 test("validating shows the verdict and the checks", async () => {
   const app = await openFaked();
   if (app === null) return; // needs the faked command: headless only
-  await app.press("Validate");
+  await app.press("Validation");
   await app.type("label:Corpus", "book-tf");
   await app.press("Check corpus");
   await app.waitFor("text:Validation: valid");
@@ -132,7 +132,8 @@ test("validating shows the verdict and the checks", async () => {
 test("browsing lists sections, opens passages and inspects a node", async () => {
   const app = await openFaked();
   if (app === null) return; // needs the faked command: headless only
-  await app.press("Browse");
+  await app.press("Validation");
+  await app.press("Browse sections →");
   await app.type("label:Corpus", "book-tf");
   await app.press("Load sections");
   await app.waitFor("text:Chapter 1");
@@ -146,7 +147,7 @@ test("browsing lists sections, opens passages and inspects a node", async () => 
 test("reopened Jobs screen checks owner progress and saves the ZIP", async () => {
   const app = await openFaked();
   if (app === null) return;
-  await app.press("Jobs");
+  await app.press("Completed");
   await app.type("label:Saved job ID", "00000000-0000-4000-8000-000000000001");
   await app.press("Check progress");
   await app.waitFor("text:Job status: uploading");

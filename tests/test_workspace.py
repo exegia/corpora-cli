@@ -43,6 +43,15 @@ def log(tmp_path, monkeypatch) -> Path:
 
 
 class TestTui:
+    def test_file_browser_lists_supported_regular_sources(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "Read.EPUB").write_bytes(b"123")
+        (tmp_path / "private.txt").touch()
+        (tmp_path / "folder.xml").mkdir()
+        assert json.loads(workspace.tui_environment()["CORPORA_TUI_SOURCES"]) == [
+            {"name": "Read.EPUB", "size": 3}
+        ]
+
     def test_runs_the_staged_app_on_the_terminal_target(self, log, tmp_path, monkeypatch):
         monkeypatch.setenv("CORPORA_NSH_BIN", str(_tool(tmp_path / "nsh")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
