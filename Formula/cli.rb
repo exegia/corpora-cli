@@ -21,8 +21,8 @@ class Cli < Formula
 
   desc "Command-line and terminal UI for the corpora-core corpus tools"
   homepage "https://github.com/exegia/corpora-cli"
-  url "https://github.com/exegia/corpora-cli/archive/refs/tags/v3.1.1.tar.gz"
-  sha256 "5cd84a66f1a3262cf32c91f551df99388a25cccb9c9dd6a0f903f60588cfbdf7"
+  url "https://github.com/exegia/corpora-cli/archive/refs/tags/v3.1.2.tar.gz"
+  sha256 "e3cb87c6a215b6989f67f41252908b0a1d1c25592d551e775c2bdc6554ac23cb"
   license "MIT"
 
   depends_on "python@3.13"
