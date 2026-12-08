@@ -8,7 +8,7 @@ export function QueueScreen(props: { app: Store }) {
   const app = props.app;
   const { failure, phase, running, stages, stageNumber } = app;
   return (
-    <View class="gap-2">
+    <If when={app.queuedPreview()} else={<View class="gap-2">
       <If when={failure()}>
         <View class="border border-destructive px-2 py-1">
           <Text class="bg-destructive text-background font-bold">
@@ -21,9 +21,6 @@ export function QueueScreen(props: { app: Store }) {
         <Text class="font-bold text-foreground">{`OVERALL BATCH · file ${app.batchCount() - app.pending().length} of ${app.batchCount()}`}</Text>
       </If>
       <Text class="text-muted-foreground">{app.attempt() || "No conversions in this session."}</Text>
-      <Each of={app.pending()} key={(req) => req.source}>
-        {(req) => <Text class="text-muted-foreground">{`[ ] ${req().source} · queued`}</Text>}
-      </Each>
       <If when={app.attempt()}>
         <Text class="text-secondary">
           {failure() ? "[!] Failed" : running() ? `[▶] ${phase() || "Starting"}` : "[✓] Finished"}
@@ -48,6 +45,8 @@ export function QueueScreen(props: { app: Store }) {
           <Lines title="ACTIVITY LOG" lines={app.log} />
         </If>
       </If>
-    </View>
+    </View>}>
+      {request => <View class="gap-1"><Text class="font-bold">Queued</Text><Text>{request().source}</Text></View>}
+    </If>
   );
 }

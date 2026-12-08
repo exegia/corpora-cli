@@ -17,6 +17,7 @@ from importlib import metadata
 from pathlib import Path
 
 from corpora_cli.epub_runtime import _executable
+from corpora_cli.formats import EXTENSION_FORMATS
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 TUI_SOURCE = PACKAGE_DIR / "tui"
@@ -89,9 +90,6 @@ def tui_argv(app_dir: Path) -> list[str]:
     return [str(nsh), "run", str(app_dir / "App.tsx"), "--target", "tui"]
 
 
-SOURCE_SUFFIXES = {".epub", ".xml", ".tei", ".pdf"}
-
-
 def browse_sources(directory: Path) -> dict:
     """List one directory for the terminal picker without traversing its children."""
     directory = directory.resolve(strict=True)
@@ -101,7 +99,7 @@ def browse_sources(directory: Path) -> dict:
             try:
                 folder = child.is_dir()
                 if folder or (
-                    Path(child.name).suffix.lower() in SOURCE_SUFFIXES and child.is_file()
+                    Path(child.name).suffix.lower() in EXTENSION_FORMATS and child.is_file()
                 ):
                     entries.append({"name": child.name, "folder": folder})
             except OSError:
@@ -122,7 +120,7 @@ def tui_environment() -> dict[str, str]:
     try:
         with os.scandir() as entries:
             for entry in entries:
-                if Path(entry.name).suffix.lower() in SOURCE_SUFFIXES and entry.is_file():
+                if Path(entry.name).suffix.lower() in EXTENSION_FORMATS and entry.is_file():
                     sources.append({"name": entry.name, "size": entry.stat().st_size})
                     if len(sources) == 100:
                         break

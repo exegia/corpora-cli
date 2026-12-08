@@ -1,35 +1,39 @@
 // Small controls shared by the screens.
-import { signal, Text, View, windowSize } from "nsh";
+import { signal, Text, View, type ViewRef, windowSize } from "nsh";
 import { Button, Checkbox, Input } from "nsh/base";
 import type { Screen } from "./store";
 
 export function ScreenTab(props: {
-  name: Screen;
+  tabRef: (node: ViewRef) => void;
+  name: "convert" | "queue" | "jobs";
   title: string;
   current: () => Screen;
   onSelect: (s: Screen) => void;
 }) {
-  const number = { convert: 1, queue: 2, jobs: 3, validate: 4, browse: 4 }[props.name];
-  const short = { convert: "Imp", queue: "Que", jobs: "Out", validate: "Val", browse: "Val" }[props.name];
+  const number = { convert: 1, queue: 2, jobs: 3 }[props.name];
+  const selected = () => props.current() === props.name;
   const narrow = () => windowSize().width < 800;
   return (
     <Button
+      ref={props.tabRef}
       role="tab"
       accessibilityLabel={props.title}
-      selected={props.current() === props.name}
+      selected={selected()}
       onPress={() => props.onSelect(props.name)}
       style={{ cursor: "pointer" }}
-      class="flex-row px-2 py-1.5 cursor-pointer selected:bg-primary hover:bg-muted focus:bg-accent"
+      class="flex-row px-2 py-1.5 cursor-pointer hover:bg-muted focus:bg-accent selected:bg-pane-selection"
     >
-      <Text class="flex-1 text-foreground font-semibold">
-        {narrow()
-          ? windowSize().width >= 520
-            ? props.title
-            : short
-          : `${props.current() === props.name ? "∙ " : "  "}${props.title}`}
+      <Text
+        class={selected()
+          ? "flex-1 font-semibold underline text-pane-selection-foreground"
+          : "flex-1 font-semibold text-foreground"}
+      >
+        {props.title}
       </Text>
       <If when={!narrow()}>
-        <Text class="text-muted">{`[${number}]`}</Text>
+        <Text class={selected() ? "text-pane-selection-foreground" : "text-muted"}>
+          {`[${number}]`}
+        </Text>
       </If>
     </Button>
   );

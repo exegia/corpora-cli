@@ -1,8 +1,8 @@
 // The framed main panel: the current screen under its heading.
-import { Scroll, Text, View } from "nsh";
-import { Option, paneHint } from "./components";
-import { Inspector } from "./Inspector";
+import { Scroll, Text, View, type ViewRef } from "nsh";
 import { compact } from "./layout";
+import { Inspector } from "./Inspector";
+import { Option, paneHint } from "./components";
 import { BrowseScreen } from "./screens/BrowseScreen";
 import { ConvertBar, ConvertScreen, PathPrompt } from "./screens/ConvertScreen";
 import { JobsScreen } from "./screens/JobsScreen";
@@ -10,14 +10,19 @@ import { QueueScreen } from "./screens/QueueScreen";
 import { ValidateScreen } from "./screens/ValidateScreen";
 import type { Store } from "./store";
 
-export function MainPanel(props: { app: Store }) {
+export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void; sidebar: { present: () => boolean; focus: () => void } }) {
   const app = props.app;
   const { screen, failure, paths } = app;
   const halted = () => screen() === "queue" && Boolean(failure());
   return (
     <View
-      class="flex-1 border"
-      classList={{ "border-destructive": halted(), "hover:border-primary focus:border-primary": !halted() }}
+      ref={props.panelRef}
+      focusable
+      captureKeys={props.sidebar.present() ? ["left"] : "none"}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" && event.defaultPrevented) props.sidebar.focus();
+      }}
+      class="flex-1 border border-border focus-within:border-primary"
     >
       <View class="flex-row items-center px-2 py-1 gap-2 bg-muted border-b border-border">
         <If when={screen() !== "convert"}>
@@ -31,12 +36,12 @@ export function MainPanel(props: { app: Store }) {
           </Text>
         </If>
         <If when={screen() === "jobs"}>
-          <Text class="text-secondary">{`${app.results().length} READY`}</Text>
+          <Text class="text-secondary">{`${app.results().length} ENDED`}</Text>
         </If>
       </View>
       <Scroll class="flex-1">
         <View class="px-2 py-2 gap-2">
-          <If when={app.env.inRex && screen() === "validate"}>
+          <If when={app.env.inRex && screen() === "validate" && !app.scoped()}>
             <Option
               label="Run in a Rex pane"
               text="Run in a Rex pane"
@@ -54,6 +59,7 @@ export function MainPanel(props: { app: Store }) {
           </If>
           <If when={screen() === "jobs"}>
             <JobsScreen app={app} />
+            <If when={compact()}><Inspector app={app} /></If>
           </If>
           <If when={screen() === "validate"}>
             <ValidateScreen app={app} />
@@ -68,9 +74,6 @@ export function MainPanel(props: { app: Store }) {
       </If>
       <If when={screen() === "convert" && !paths.pickerOpen() && app.source().trim()}>
         <ConvertBar app={app} />
-      </If>
-      <If when={compact() && screen() !== "convert"}>
-        <Inspector app={app} />
       </If>
     </View>
   );

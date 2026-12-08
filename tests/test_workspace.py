@@ -45,11 +45,13 @@ def log(tmp_path, monkeypatch) -> Path:
 class TestTui:
     def test_file_browser_lists_supported_regular_sources(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        (tmp_path / "Read.EPUB").write_bytes(b"123")
+        names = sorted(f"Read{suffix.upper()}" for suffix in cli.EXTENSION_FORMATS)
+        for name in names:
+            (tmp_path / name).write_bytes(b"123")
         (tmp_path / "private.txt").touch()
         (tmp_path / "folder.xml").mkdir()
         assert json.loads(workspace.tui_environment()["CORPORA_TUI_SOURCES"]) == [
-            {"name": "Read.EPUB", "size": 3}
+            {"name": name, "size": 3} for name in names
         ]
 
     def test_picker_lists_nested_sources_and_folders(self, tmp_path, capsys):

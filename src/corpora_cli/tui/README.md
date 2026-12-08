@@ -77,7 +77,7 @@ repository root).
 
 | Path | Contents |
 | --- | --- |
-| `App.tsx` | Entry: header, pane rail, key bindings, status and footer. |
+| `App.tsx` | Header, workspace tabs, key bindings, status and footer. |
 | `App.test.tsx` | Tests for the command lines and result parsing. |
 | `nsh.json` | App id, allowed executables and environment, theme colors. |
 | `src/store.ts` | App state and the actions that run `corpora` and read its results. |
@@ -86,10 +86,11 @@ repository root).
 | `src/paths.ts` | Source path completion and the folder browser's state. |
 | `src/layout.ts` | Sizes that follow the terminal window. |
 | `src/components.tsx` | Shared controls: tabs, fields and options with `[!]` hints, actions. |
+| `src/ContextPane.tsx` | The active workspace’s file list, conversion queue, completed attempts or corpus hierarchy. |
 | `src/MainPanel.tsx`, `src/Inspector.tsx` | The main panel and the details beside it. |
-| `src/screens/` | One file per pane: Import (`ConvertScreen`), Queue, Completed (`JobsScreen`), Validation, Browse, and the folder `PathPicker`. |
+| `src/screens/` | Import, Queue and Completed screens, nested validation and browsing, and the folder picker. |
 
 Keep logic that does not need the UI in `src/commands.ts`, where
 `App.test.tsx` can test it directly.
 
-In **Completed**, choose a converted dataset and press **Validate dataset** to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. You can also enter a bundle directory, TF ZIP, or .corpus file there and press **Check corpus**.
+In **Completed**, choose a converted dataset and press **Validate dataset** to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. Use **Validate another corpus** in Completed to enter a bundle directory, TF ZIP or .corpus file. Completed persists TUI attempts in `$XDG_STATE_HOME/corpora/tui` (default `~/.local/state/corpora/tui`). Saved EPUB jobs can be reopened by ID while signed in.

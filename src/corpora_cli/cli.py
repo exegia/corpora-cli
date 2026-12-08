@@ -83,6 +83,7 @@ except ImportError:  # pragma: no cover - older Typer with real Click
 from corpora_cli import core_archive, core_tools, ui, workspace
 from corpora_cli.epub_handoff import HandoffError, handoff, read_owner_job
 from corpora_cli.epub_runtime import DEFAULT_MAX_SLOTS
+from corpora_cli.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
 from corpora_cli.sidecar import serve as serve_sidecar
@@ -130,21 +131,6 @@ def doc4cf(
         raise typer.Exit(code)
     typer.echo(output)
 
-
-class ConvertFormat(StrEnum):
-    """Source formats corpora-core can convert to Text-Fabric."""
-
-    EPUB = "epub"
-    TEI = "tei"
-    PDF = "pdf"
-
-
-_EXTENSION_FORMATS: dict[str, ConvertFormat] = {
-    ".epub": ConvertFormat.EPUB,
-    ".tei": ConvertFormat.TEI,
-    ".xml": ConvertFormat.TEI,
-    ".pdf": ConvertFormat.PDF,
-}
 
 # Formats the retired corpora-py pipeline converted; corpora-core has no
 # converter for them.
@@ -213,9 +199,9 @@ def _infer_format(source: Path, declared: ConvertFormat | str | None) -> Convert
             "handles EPUB, TEI and PDF (plain text, Markdown, HTML and ZIP "
             "sources were retired with the move to corpora-core)."
         )
-    inferred = _EXTENSION_FORMATS.get(suffix)
+    inferred = EXTENSION_FORMATS.get(suffix)
     if inferred is None:
-        known = ", ".join(sorted(_EXTENSION_FORMATS))
+        known = ", ".join(sorted(EXTENSION_FORMATS))
         raise ui.fail(
             f"cannot infer a source format from '{source.name}' — "
             f"pass --format (recognized extensions: {known})."
@@ -837,6 +823,20 @@ def _optional_tool():
     except workspace.ToolMissingError as exc:
         ui.error(str(exc))
         raise typer.Exit(2) from exc
+
+
+@app.command("tui-history", hidden=True)
+def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> None:
+    """Private adapter for the terminal app's conversion history."""
+    import sqlite3
+
+    from corpora_cli.tui_history import history
+
+    try:
+        result = history(action, value, DEFAULT_API)
+    except (ValueError, OSError, HandoffError, sqlite3.Error) as error:
+        raise _refuse(str(error), "history_error", True) from error
+    typer.echo(json.dumps(result))
 
 
 @app.command("tui-list-sources", hidden=True)

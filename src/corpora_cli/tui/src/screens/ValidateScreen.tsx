@@ -10,8 +10,11 @@ export function ValidateScreen(props: { app: Store }) {
   const app = props.app;
   return (
     <View class={compact() ? "gap-4" : "gap-5"}>
+      <Button onPress={() => app.navigate("jobs")}><Text>← Completed</Text></Button>
       <Button onPress={() => app.navigate("browse")}><Text class="text-foreground">Browse sections →</Text></Button>
+      <If when={!app.scoped()} else={<Text>{app.corpus()}</Text>}>
       <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.setCorpus} disabled={app.busy()} placeholder="a bundle directory, or a .zip / .corpus archive" />
+      </If>
       <Action title="Check corpus" busy={app.busy} onPress={app.validate} />
       <If when={app.verdict()}>
         {(result) => (

@@ -3,7 +3,6 @@ import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { defaultOutput, resolvePath } from "../commands";
 import { Field, Option, paneHint } from "../components";
-import { formatSize } from "../environment";
 import { compact } from "../layout";
 import type { Store } from "../store";
 import { PathPicker } from "./PathPicker";
@@ -15,37 +14,6 @@ export function ConvertScreen(props: { app: Store }) {
     <View class={compact() ? "gap-4" : "gap-5"}>
       <If when={paths.pickerOpen()}>
         <PathPicker paths={paths} />
-      </If>
-      <If when={!paths.pickerOpen() && env.files.length > 0}>
-        <View class="gap-1">
-          <View class="flex-row items-center gap-2">
-            <Text class="flex-1 text-muted-foreground">In this folder</Text>
-            <Button accessibilityLabel="Filter files" onPress={() => app.filterOpen.set(!app.filterOpen())}>
-              <Text>Filter [/]</Text>
-            </Button>
-          </View>
-          <If when={app.filterOpen()}>
-            <Field label="Filename filter" value={app.filter} onChange={app.filter.set} placeholder="Filter files" />
-          </If>
-          <Each
-            of={env.files.filter((file) => file.name.toLowerCase().includes(app.filter().toLowerCase()))}
-            key={(file) => file.name}
-          >
-            {(file) => (
-              <Button
-                onPress={() => app.toggleFile(file().name)}
-                accessibilityLabel={file().name}
-                class="flex-row px-1 hover:bg-muted focus:bg-accent"
-                classList={{ "bg-primary": source() === file().name }}
-              >
-                <Text class="flex-1 text-foreground">{`${source() === file().name ? ">[x]" : app.selected().includes(file().name) ? " [x]" : " [ ]"}  ${file().name}`}</Text>
-                <If when={!compact()}>
-                  <Text class="text-muted">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}`}</Text>
-                </If>
-              </Button>
-            )}
-          </Each>
-        </View>
       </If>
       <If when={!paths.pickerOpen() && source().trim()}>
         <Button
@@ -111,7 +79,7 @@ export function ConvertScreen(props: { app: Store }) {
 
 /** The path prompt pinned under Import, with Tab completion above it. */
 export function PathPrompt(props: { app: Store }) {
-  const { paths, source } = props.app;
+  const { paths } = props.app;
   const { suggestions, highlighted } = paths;
   return (
     <View class="px-3">
@@ -130,10 +98,10 @@ export function PathPrompt(props: { app: Store }) {
         </View>
       </If>
       <Text class="bg-prompt"></Text>
-      <View class=" flex-row items-center gap-2">
+      <View class="bg-prompt flex-row items-center gap-2">
         <Input
           accessibilityLabel="Source file or folder"
-          value={source()}
+          value={paths.draft()}
           placeholder="  Type a file or folder path…"
           onChange={({ value }) => paths.editPath(value)}
           onBlur={paths.leavePath}
@@ -168,7 +136,7 @@ export function ConvertBar(props: { app: Store }) {
         class="bg-primary px-2 py-1"
       >
         <Text class="text-primary-foreground">
-          {app.source() ? `[c] Convert ${app.selected().length || 1} selected` : "[c] Convert → TF"}
+          {`[c] Convert ${app.selected().length} selected`}
         </Text>
       </Button>
     </View>

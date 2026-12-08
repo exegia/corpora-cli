@@ -21,7 +21,13 @@ import { createPaths } from "./paths";
 
 const TEN_MINUTES = 600_000;
 
-export type ConversionRequest = { source: string; output: string; repair: boolean; save: boolean; id: string };
+export type ConversionRequest = { source: string; output: string; repair: boolean; save: boolean; id: string; pane?: boolean; maxSlots?: number };
+
+export type HistoryRow = {
+  id: string; source: string; path: string; job: string; time: string;
+  outcome: string; stage: string; reason: string; request?: ConversionRequest;
+  remote?: boolean; receipt?: Record<string, unknown>; validation?: Record<string, unknown>;
+};
 
 export type Screen = "convert" | "validate" | "browse" | "jobs" | "queue";
 
@@ -49,12 +55,47 @@ export function createStore() {
   const filter = signal("");
   const selected = signal<string[]>([]);
   const pending = signal<ConversionRequest[]>([]);
+  const previewSource = signal("");
+  const queuedPreview = () => pending().find(req => req.source === previewSource());
   const batchCount = signal(0);
-  const results = signal<{ path: string; job: string }[]>([]);
+  const results = signal<HistoryRow[]>([]);
+  const unsaved = new Map<string, HistoryRow>();
+  const resultId = signal("");
+  const selectedResult = () => results().find(row => row.id === resultId());
+  const historyWarning = signal("");
+  const scoped = signal(false);
+  function selectResult(row: HistoryRow) {
+    resultId.set(row.id);
+    lookupId.set(row.job);
+  }
+  async function history(action: string, value = "") {
+    const reply = await run("corpora", ["tui-history", action, value], { timeoutMs: TEN_MINUTES });
+    const result = readOutcome(reply.code, reply.stdout, reply.stderr);
+    if (!result.ok || !result.data) throw new Error(result.message);
+    return result.data;
+  }
+  async function loadHistory() {
+    busy.set(true);
+    try {
+      const data = await history("list");
+      const rows = data.rows as HistoryRow[];
+      if (Array.isArray(rows)) {
+        results.set([...unsaved.values(), ...rows]);
+        if (!selectedResult() && rows.length) selectResult(rows[0]);
+      }
+      historyWarning.set([unsaved.size ? "Some attempts could not be saved on this computer." : "", data.warning].filter(Boolean).join(" "));
+    } catch (error) { historyWarning.set(String(error)); }
+    finally { busy.set(false); }
+  }
+  function remember(row: HistoryRow) {
+    results.update(rows => [row, ...rows.filter(item => item.id !== row.id)]);
+    selectResult(row);
+  }
   const usePane = signal(false);
 
   // Convert
-  const source = signal("");
+  const draft = signal("");
+  const source = () => selected()[selected().length - 1] || "";
   const output = signal("");
   const repair = signal(false);
   const optionsOpen = signal(false);
@@ -88,10 +129,10 @@ export function createStore() {
   }
 
   function pickSource(value: string) {
-    selected.set([]); source.set(value); jobId.set("");
+    selected.set(value ? [value] : []); jobId.set("");
     if (!busy()) status.set("");
   }
-  const paths = createPaths(env, source, pickSource);
+  const paths = createPaths(env, draft, pickSource);
 
   function finish(message: string, isFailure: boolean) {
     if (running()) {
@@ -104,21 +145,26 @@ export function createStore() {
   }
 
   /** Runs a `--json` command and hands its result to `done`. */
-  async function query(args: string[], done: (data: Record<string, unknown>) => string) {
+  async function query(args: string[], done: (data: Record<string, unknown>) => string | Promise<string>) {
     busy.set(true);
     status.set(`corpora ${args[0]}…`);
     try {
       const result = await run("corpora", args, { timeoutMs: TEN_MINUTES });
       const outcome = readOutcome(result.code, result.stdout, result.stderr);
-      if (!outcome.ok || outcome.data === null) return finish(outcome.message, true);
-      finish(done(outcome.data), result.code !== 0 || outcome.data.valid === false);
+      if (!outcome.ok || outcome.data === null) {
+        if (args[0] === "validate") await saveVerdict({ error: outcome.message });
+        return finish(outcome.message, true);
+      }
+      finish(await done(outcome.data), result.code !== 0 || outcome.data.valid === false);
     } catch (error) {
-      finish(String((error as Error)?.message ?? error), true);
+      const message = String((error as Error)?.message ?? error);
+      if (args[0] === "validate") await saveVerdict({ error: message });
+      finish(message, true);
     }
   }
 
   /** Runs a command to the end, showing each line it prints as it arrives. */
-  function stream(args: string[], done: (code: number, stdout: string[]) => void, onLine?: (line: string) => void) {
+  function stream(args: string[], done: (code: number, stdout: string[]) => void, onLine?: (line: string) => void, onError = (message: string) => finish(message, true)) {
     busy.set(true);
     log.set([]);
     const printed: string[] = [];
@@ -131,29 +177,30 @@ export function createStore() {
       });
       child.on("stderr", (line) => log.update((lines) => [...lines.slice(-200), line]));
       child.on("exit", (result) => {
-        if (result.error) return finish(result.error, true);
+        if (result.error) return onError(result.error);
         done(result.code ?? 1, printed);
       });
     } catch (error) {
-      finish(String((error as Error)?.message ?? error), true);
+      onError(String((error as Error)?.message ?? error));
     }
   }
 
   function convert() {
-    if (busy()) return;
-    if (!source().trim()) return finish("Name a source: an EPUB, TEI or PDF file.", true);
-    const files = selected().length ? selected() : [source()];
+    const files = selected();
+    if (busy() || !files.length) return;
     const parent = resolvePath(output(), env).replace(/\/+$/, "");
     const requests = files.map((name): ConversionRequest => ({
       source: name,
       output: files.length === 1 ? output() : parent ? `${parent}/${defaultOutput(name).split("/").pop()}` : "",
       repair: repair() && /\.epub$/i.test(name),
       save: saveJob() && /\.epub$/i.test(name),
+      pane: usePane(),
       id: files.length === 1 ? jobId().trim() : "",
     }));
     const targets = requests.map(req => convertArgs(req, env)[3]);
     if (new Set(targets).size !== targets.length) return finish("Selected files share an output name. Convert them separately.", true);
     batchCount.set(requests.length);
+    previewSource.set("");
     pending.set(requests.slice(1));
     runConversion(requests[0]);
   }
@@ -165,11 +212,26 @@ export function createStore() {
     runTarget.set(target); attempt.set(args[1]); phase.set(""); failure.set(""); running.set(true);
     paths.dismissCompletion();
     screen.set("queue");
-    function succeeded(job: string, message: string) {
+    const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    async function complete(outcome: string, message: string) {
+      const row: HistoryRow = {
+        id, outcome, time: new Date().toISOString(), source: args[1], path: target,
+        job: request.save ? request.id : "", stage: phase() || "conversion",
+        reason: outcome === "succeeded" ? "" : message,
+        request: { ...request, source: args[1], output: target },
+      };
+      try {
+        const data = await history("record", JSON.stringify(row));
+        remember(data.row as HistoryRow);
+      } catch (error) {
+        unsaved.set(row.id, row);
+        remember(row);
+        historyWarning.set(`Could not save this attempt: ${error}`);
+      }
+      if (outcome !== "succeeded") return finish(message, true);
       setCorpus(target);
       verdict.set(null);
-      lookupId.set(job);
-      results.update(rows => [{ path: target, job }, ...rows.filter(row => row.path !== target)]);
+
       finish(message, false);
       const next = pending()[0];
       if (next) {
@@ -177,19 +239,21 @@ export function createStore() {
         runConversion(next);
       } else {
         screen.set("jobs");
+        loadHistory();
       }
     }
     status.set(`Converting to ${target}…`);
     if (/\.epub$/i.test(request.source)) {
       const argsForSidecar = ["sidecar", ...args];
+      if (request.maxSlots) argsForSidecar.push("--max-slots", String(request.maxSlots));
       const saving = request.save;
       if (saving) argsForSidecar.push(...(request.id ? ["--job-id", request.id] : ["--save-job"]));
       let outcome = "";
       let detail = "";
       let firstBlocking = "";
       stream(argsForSidecar, (code) => {
-        if (code !== 0 || outcome !== "succeeded") return finish(detail || `Conversion failed (exit ${code}).`, true);
-        succeeded(saving ? request.id : "", saving ? `Saved job ${request.id}` : `Converted: ${target}`);
+        if (code !== 0 || outcome !== "succeeded") return complete(outcome === "cancelled" ? "cancelled" : "failed", detail || firstBlocking || log().slice(-1)[0] || `Conversion failed (exit ${code}).`);
+        complete("succeeded", saving ? `Saved job ${request.id}` : `Converted: ${target}`);
       }, (line) => {
         let event;
         try { event = JSON.parse(line); } catch { return; }
@@ -205,44 +269,80 @@ export function createStore() {
         if (event.type === "finished") outcome = event.outcome;
         if (event.type === "error" || event.error) {
           const error = event.error || event;
-          detail = error.code === "invalid_epub" && firstBlocking ? firstBlocking : sidecarError(error);
+          if (!detail || error.code === "cleanup_incomplete") detail = error.code === "invalid_epub" && firstBlocking ? firstBlocking : sidecarError(error);
         }
         if (event.outcome === "cancelled") detail = "Conversion cancelled.";
         const message = event.phase || event.message || detail;
         if (message) log.update((lines) => [...lines.slice(-199), message]);
-      });
+      }, message => complete("failed", message));
       return;
     }
-    const command = usePane() ? inRexPane(args, "convert") : args;
+    const command = request.pane ? inRexPane(args, "convert") : args;
     stream(command, (code) => {
-      if (code !== 0) return finish(`Conversion failed (exit ${code}).`, true);
-      succeeded("", `Converted: ${target}`);
-    });
+      if (code !== 0) return complete("failed", log().slice(-1)[0] || `Conversion failed (exit ${code}).`);
+      complete("succeeded", `Converted: ${target}`);
+    }, undefined, message => complete("failed", message));
   }
 
-  function validateResult() {
-    if (busy()) return;
-    const dataset = results().find(row => row.path === corpus()) ?? results()[0];
-    if (!dataset) return;
-    setCorpus(dataset.path);
+  async function retryResult() {
+    const row = selectedResult();
+    if (busy() || !row?.request) return;
+    busy.set(true);
+    try {
+      const req = row.request.save && row.job
+        ? (await history("retry", JSON.stringify({ id: row.id }))).request as ConversionRequest
+        : row.request;
+      batchCount.set(1); pending.set([]);
+      runConversion({ ...req });
+    } catch (error) { finish(String(error), true); }
+  }
+
+  async function openResult(next: "validate" | "browse") {
+    const row = selectedResult();
+    if (!row || row.outcome !== "succeeded" || busy()) return;
+    busy.set(true);
+    try {
+      const data = unsaved.has(row.id) ? { path: row.path } : await history("open", JSON.stringify({ id: row.id }));
+      setCorpus(String(data.path));
+      scoped.set(true);
+      screen.set(next);
+      busy.set(false);
+      if (next === "browse") browse();
+      else validate();
+    } catch (error) {
+      if (next === "validate") await saveVerdict({ error: String(error) }, row.id);
+      finish(String(error), true);
+    }
+  }
+
+  function otherCorpus() {
+    scoped.set(false);
+    setCorpus("");
     navigate("validate");
-    validate();
+  }
+
+  async function saveVerdict(value: Record<string, unknown>, id = scoped() ? resultId() : "") {
+    if (!id) return;
+    results.update(rows => rows.map(row => row.id === id ? { ...row, validation: value } : row));
+    try { await history("verdict", JSON.stringify({ id, validation: value })); }
+    catch (error) { historyWarning.set(String(error)); }
   }
 
   function validate() {
     if (busy()) return;
     if (corpus().trim() === "") return finish("Name a corpus: a bundle directory or an archive.", true);
     verdict.set(null);
-    if (usePane()) {
+    if (!scoped() && usePane()) {
       const args = inRexPane(validateArgs(corpus(), env), "validate");
       status.set("Validating in a Rex pane…");
       return stream(args, (code) =>
         finish(code === 0 ? "Valid (see the pane below)." : code === 1 ? "Validation: INVALID (see the pane below)." : `Validation could not finish (exit ${code}; see the pane).`, code !== 0),
       );
     }
-    query(validateArgs(corpus(), env), (data) => {
+    query(validateArgs(corpus(), env), async (data) => {
       if (typeof data.valid !== "boolean") throw new Error("Validator returned no verdict.");
       verdict.set(data);
+      await saveVerdict(data);
       return data.valid === true ? "Validation: valid" : "Validation: INVALID";
     });
   }
@@ -288,8 +388,12 @@ export function createStore() {
   }
 
   function checkJob() {
+    if (busy()) return;
     if (!lookupId().trim()) return finish("Enter the saved job ID.", true);
-    query(["sidecar", "job", lookupId().trim()], (data) => `Job status: ${data.status}`);
+    query(["tui-history", "lookup", lookupId().trim()], (data) => {
+      if (data.row) remember(data.row as HistoryRow);
+      return `Job status: ${data.status}`;
+    });
   }
 
   function downloadJob() {
@@ -302,29 +406,30 @@ export function createStore() {
     if (screen() === next || busy()) return;
     paths.dismissCompletion();
     screen.set(next);
-    if (!busy()) { status.set(""); failed.set(false); }
+    status.set(""); failed.set(false);
+    if (next === "jobs") loadHistory();
   }
 
-  const context = () => ({ convert: "Import", queue: "Queue", jobs: "Completed", validate: "Validation", browse: "Validation" })[screen()];
+  const context = () => ({ convert: "Import", queue: "Queue", jobs: "Completed", validate: "Completed", browse: "Completed" })[screen()];
   const destination = () => output().trim() ? resolvePath(output(), env) :
     source().trim() ? defaultOutput(resolvePath(source(), env)) : "";
   const selectedFile = () => env.files.find(file => file.name === source());
   const heading = () => ({
-    convert: "SOURCE FILE BROWSER", jobs: "COMPLETED TEXT-FABRIC DATASETS",
+    convert: "SOURCE FILE BROWSER", jobs: "COMPLETED CONVERSIONS",
     queue: failure() ? "CONVERSION HALTED" : "CONVERSION QUEUE → TEXT-FABRIC",
     validate: "VALIDATION INSPECTOR", browse: "TEXT & SECTION INSPECTOR",
   })[screen()];
   function toggleFile(name: string) {
     const names = selected().includes(name) ? selected().filter(item => item !== name) : [...selected(), name];
     selected.set(names);
-    source.set(names.includes(name) ? name : names[names.length - 1] || "");
+    paths.resetDraft(source());
     jobId.set("");
   }
   const shortcuts = () => {
     switch (screen()) {
-      case "convert": return ["o      Browse files", "Space  Toggle file", "c      Convert → TF", "/      Filter"];
+      case "convert": return ["o      Browse files", "Space  Toggle file", ...(selected().length ? ["c      Convert → TF"] : []), "/      Filter"];
       case "queue": return failure() ? ["r      Retry job", "l      Toggle log"] : ["l      Toggle log"];
-      case "validate": return ["v      Check corpus", "4      Validation"];
+      case "validate": return ["v      Check corpus", "3      Completed"];
       default: return ["Tab    Switch control", "Enter  Inspect"];
     }
   };
@@ -333,9 +438,9 @@ export function createStore() {
   return {
     env, paths,
     screen, busy, status, failed, filterOpen, helpOpen, phase, attempt, failure, running, runTarget,
-    stages, stageNumber, showLog, filter, selected, pending, batchCount, results, usePane,
+    stages, stageNumber, showLog, filter, selected, pending, previewSource, queuedPreview, batchCount, results, usePane,
     source, output, repair, optionsOpen, lookupId, isEpub, saveJob, jobId, archive, log,
-    corpus, setCorpus, validateResult, verdict, sections, nodeTypes, passages, passagesOf, node,
+    corpus, setCorpus, resultId, selectResult: (row: HistoryRow) => { if (!busy()) selectResult(row); }, selectedResult, historyWarning, scoped, openResult, retryResult, otherCorpus, verdict, sections, nodeTypes, passages, passagesOf, node,
     context, destination, selectedFile, heading, shortcuts,
     finish, retry, convert, validate, browse, open, inspect, checkJob, downloadJob, navigate, toggleFile, toggleTheme,
   };

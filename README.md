@@ -257,7 +257,7 @@ codes are as for `validate`.
 corpora tui
 ```
 
-Opens the Import, Queue, Completed and Validation panes. Press 1–4 to change panes outside text fields, or t to switch the terminal palette. The app is an
+Opens with **Import**, **Queue**, and **Completed** tabs below the header. Use ←/→ on the tab bar and Enter to open a tab, or press 1–3 outside a text field. In the main panel, ← focuses the current tab’s list when available. Use ↑/↓ to move through the list and → to return to the content. Press t to switch the terminal palette. The app is an
 [NSH](https://nsh.dev) app shipped inside this package; it runs the commands
 above and shows their results. NSH itself is separate: install it and put `nsh`
 on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
@@ -267,7 +267,7 @@ Toggle one or more files in **Import**, paste a source path, or press **o** to o
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Open **Completed** after conversion, or enter a saved job ID there to check
+with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. **Validate another corpus** accepts a bundle directory, TF ZIP or .corpus archive. Enter a saved job ID to check
 progress or save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 

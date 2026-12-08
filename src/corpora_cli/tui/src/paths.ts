@@ -14,7 +14,7 @@ async function listSources(path: string): Promise<{ directory: string; parent: s
 
 export const pageSize = 8;
 
-export function createPaths(env: AppEnvironment, source: Signal<string>, pickSource: (value: string) => void) {
+export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSource: (value: string) => void) {
   const pickerOpen = signal(false);
   const directory = signal("");
   const parentDirectory = signal("");
@@ -32,6 +32,14 @@ export function createPaths(env: AppEnvironment, source: Signal<string>, pickSou
   let removeCompletionKeys: (() => void) | undefined;
   let cachedDirectory: { path: string; listing: ReturnType<typeof listSources> } | undefined;
 
+  let revision = 0;
+
+  function resetDraft(value: string) {
+    ++revision;
+    draft.set(value);
+    dismissCompletion();
+  }
+
   function dismissCompletion() {
     ++completionRequest;
     removeCompletionKeys?.();
@@ -48,29 +56,36 @@ export function createPaths(env: AppEnvironment, source: Signal<string>, pickSou
   function completePath() {
     const entry = suggestions()[highlighted()];
     if (!entry) return;
-    const value = source();
+    const value = draft();
     const base = value.slice(0, value.lastIndexOf("/") + 1);
     const completed = base + entry.name + (entry.folder ? "/" : "");
-    editPath(completed, entry.folder);
+    if (entry.folder) editPath(completed);
+    else choosePath(completed);
   }
 
-  async function editPath(value: string, suggest = true) {
-    pickSource(value);
-    dismissCompletion();
+  async function editPath(value: string) {
+    resetDraft(value);
+    const edit = revision;
+    pickSource("");
     pickerOpen.set(false);
-    if (!value || !suggest) return;
+    if (!value) return;
     const request = completionRequest;
     const slash = value.lastIndexOf("/");
     const base = value.slice(0, slash + 1);
-    const typed = value.slice(slash + 1).toLowerCase();
+    const name = value.slice(slash + 1);
+    const typed = name.toLowerCase();
     const path = resolvePath(base || ".", env);
     if (cachedDirectory?.path !== path) cachedDirectory = { path, listing: listSources(path) };
     const cached = cachedDirectory;
     try {
       const data = await cached.listing;
+      if (edit !== revision) return;
+      if (data.entries.some(entry => !entry.folder && entry.name === name)) {
+        pickSource(value);
+      }
       if (request !== completionRequest) return;
       const found = data.entries.filter(entry => entry.name.toLowerCase().startsWith(typed)
-        && (entry.folder || entry.name !== value.slice(slash + 1)));
+        && (entry.folder || entry.name !== name));
       if (!found.length) return;
       highlighted.set(0);
       suggestions.set(found);
@@ -112,6 +127,7 @@ export function createPaths(env: AppEnvironment, source: Signal<string>, pickSou
     openPicker();
   }
   function choosePath(path: string) {
+    resetDraft(path);
     pickSource(path);
     pickerOpen.set(false);
   }
@@ -119,7 +135,7 @@ export function createPaths(env: AppEnvironment, source: Signal<string>, pickSou
   return {
     pickerOpen, directory, parentDirectory, prefix, page, pickerMessage, loadingFolder, matches,
     suggestions, highlighted,
-    dismissCompletion, leavePath, editPath, visitFolder, togglePath, choosePath,
+    draft, resetDraft, dismissCompletion, leavePath, editPath, visitFolder, togglePath, choosePath,
   };
 }
 
