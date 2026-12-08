@@ -30,11 +30,10 @@ from planned integrations.
   network prerequisites are available. Report any checks that could not run.
 - Keep protocol stdout machine-readable; logs belong on stderr. Treat cancellation,
   failed jobs, and incomplete cleanup as distinct outcomes.
-- Keep the public CLI page current. It lives at https://docs.exegia.co/cli and its
-  source is `docs/content/cli/` in `exegia/corpora-api`. Whenever a change merged to
-  `dev` adds, removes or changes a command, argument, option, default, limit, exit
-  code or install step, open a matching PR there in the same work session (or file
-  an issue when you cannot). Keep it short: install steps, then one code snippet and
-  one terminal preview per command. Re-record the shots with `make docs`
-  (`docs/record.py`) and copy any changed SVG to that repository's
-  `docs/public/images/cli/`.
+- Consult the [CLI guide](https://docs.exegia.co/cli) when changing commands, options,
+  limits, exit codes, installation or the sidecar protocol. Prepare the matching
+  guide change in [corpora-docs](https://github.com/exegia/corpora-docs) alongside
+  development. Whenever a new feature merges to production, update its CLI section
+  with the released behavior and examples, link the production merge and verify the
+  published page. Run `make docs` to regenerate terminal previews in `recordings/`
+  and copy the changed media into the central site's `docs/public/images/cli/`.

@@ -35,8 +35,8 @@ test: ## Run the formula's test block (convert request handling, reference retri
 pytest: ## Lint + test the corpora_cli Python package (uv-managed venv)
 	@command -v uv >/dev/null || brew install uv
 	uv sync --quiet
-	uv run ruff check src tests docs
-	uv run ruff format --check src tests docs
+	uv run ruff check src tests recordings
+	uv run ruff format --check src tests recordings
 	uv run pytest -q
 
 install-script: ## Lint install.sh exactly like CI's brew style (shellcheck --enable=all + shfmt)
@@ -52,12 +52,12 @@ ci: style audit install test pytest ## Everything the PR check job runs
 tui-test: ## Type-check and test the terminal app (needs nsh on PATH)
 	cd src/corpora_cli/tui && nsh check && nsh test
 
-docs: ## Re-record the README's terminal shots (docs/*.svg + the convert GIF)
+docs: ## Re-record the README's terminal shots (recordings/*.svg + the convert GIF)
 	@command -v uv >/dev/null || brew install uv
 	@command -v vhs >/dev/null || brew install vhs
 	uv sync --quiet
-	uv run python docs/record.py
-	vhs docs/convert.tape
+	uv run python recordings/record.py
+	vhs recordings/convert.tape
 
 # ── Release pipeline ──────────────────────────────────────────────────────────
 # The corpora-py pipeline adapted to the tap. The repo's own version (the tap
