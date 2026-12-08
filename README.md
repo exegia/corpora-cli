@@ -263,7 +263,7 @@ above and shows their results. NSH itself is separate: install it and put `nsh`
 on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
 so. Paths typed in the app are read against the directory it was started in.
 
-Toggle one or more files in **Import**, or use **[o] Open path** to browse another directory or paste a path. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
+Toggle one or more files in **Import**, or use **[o] Open path** to browse another directory or paste a path. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and select **Save progress and ZIP to my account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it

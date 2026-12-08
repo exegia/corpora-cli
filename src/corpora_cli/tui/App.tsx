@@ -240,6 +240,7 @@ function App() {
     const target = args[3];
     retryInput = request;
     runTarget.set(target); attempt.set(args[1]); phase.set(""); failure.set(""); running.set(true);
+    dismissCompletion();
     screen.set("queue");
     function succeeded(job: string, message: string) {
       corpus.set(target);
@@ -346,6 +347,7 @@ function App() {
 
   function navigate(next: Screen) {
     if (screen() === next || busy()) return;
+    dismissCompletion();
     screen.set(next);
     if (!busy()) { status.set(""); failed.set(false); }
   }
@@ -370,15 +372,70 @@ function App() {
   const pageSize = 8;
   let listing = 0;
 
+  async function listSources(path: string): Promise<{directory: string; parent: string; entries: FolderEntry[]}> {
+    const result = await run("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot open this folder.");
+    return JSON.parse(result.stdout);
+  }
+
+  const suggestions = signal<FolderEntry[]>([]);
+  const highlighted = signal(0);
+  let completionRequest = 0;
+  let removeCompletionKeys: (() => void) | undefined;
+  let cachedDirectory: { path: string; listing: ReturnType<typeof listSources> } | undefined;
+
+  function dismissCompletion() {
+    ++completionRequest;
+    removeCompletionKeys?.();
+    removeCompletionKeys = undefined;
+    suggestions.set([]);
+  }
+
+  function completePath() {
+    const entry = suggestions()[highlighted()];
+    if (!entry) return;
+    const value = source();
+    const base = value.slice(0, value.lastIndexOf("/") + 1);
+    const completed = base + entry.name + (entry.folder ? "/" : "");
+    editPath(completed, entry.folder);
+  }
+
+  async function editPath(value: string, suggest = true) {
+    pickSource(value);
+    dismissCompletion();
+    pickerOpen.set(false);
+    if (!value || !suggest) return;
+    const request = completionRequest;
+    const slash = value.lastIndexOf("/");
+    const base = value.slice(0, slash + 1);
+    const prefix = value.slice(slash + 1).toLowerCase();
+    const path = resolvePath(base || ".", env);
+    if (cachedDirectory?.path !== path) cachedDirectory = { path, listing: listSources(path) };
+    const cached = cachedDirectory;
+    try {
+      const data = await cached.listing;
+      if (request !== completionRequest) return;
+      const entries = data.entries.filter(entry => entry.name.toLowerCase().startsWith(prefix)
+        && (entry.folder || entry.name !== value.slice(slash + 1)));
+      if (!entries.length) return;
+      highlighted.set(0);
+      suggestions.set(entries);
+      const move = (step: number) => highlighted.set((highlighted() + step + entries.length) % entries.length);
+      removeCompletionKeys = keymap.bind({
+        up: () => move(-1), down: () => move(1), tab: completePath, escape: dismissCompletion,
+      }, { when: "always", forFocus: true, overFocused: true });
+    } catch {
+      if (cachedDirectory === cached) cachedDirectory = undefined;
+    }
+  }
+
   async function visitFolder(path: string) {
     const request = ++listing;
     loadingFolder.set(true);
     pickerMessage.set("");
     try {
-      const result = await run("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
+      const data = await listSources(path);
       if (request !== listing) return;
-      if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot open this folder.");
-      const data = JSON.parse(result.stdout);
       entries.set(data.entries);
       directory.set(data.directory);
       parentDirectory.set(data.parent);
@@ -392,6 +449,7 @@ function App() {
   }
 
   function openPicker() {
+    dismissCompletion();
     pickerOpen.set(true);
     visitFolder(directory() || env.cwd || ".");
   }
@@ -405,8 +463,8 @@ function App() {
     pickerOpen.set(false);
   }
   function PathPicker() {
-    return <View class="gap-1 border-l border-border pl-2">
-      <Text class="text-secondary font-bold">Browse filesystem</Text>
+    return <View class="gap-1 border-l border-border px-2 py-1 bg-browser">
+      <Text class="text-secondary font-bold bg-browser">Browse filesystem</Text>
       <Text class="text-muted-foreground">{directory()}</Text>
       <If when={pickerMessage()}><Text class="text-destructive">{pickerMessage()}</Text></If>
       <If when={loadingFolder()}><Text>Opening folder…</Text></If>
@@ -512,7 +570,9 @@ function App() {
           <View class="flex-1 border" classList={{"border-destructive": screen() === "queue" && Boolean(failure()), "border-primary": !(screen() === "queue" && failure())}}>
             <View class="flex-row items-center px-2 py-1 gap-2 bg-muted border-b border-border">
               <Text class={screen() === "queue" && failure() ? "bg-destructive text-background" : "bg-primary text-primary-foreground"}>{screen() === "queue" && failure() ? "ERR" : "FOCUS"}</Text>
-              <Text class="flex-1 font-bold text-foreground">{heading()}</Text>
+              <If when={screen() === "convert"} else={<Text class="flex-1 font-bold text-foreground">{heading()}</Text>}>
+                <Text class="flex-1 font-bold text-foreground bg-browser">SOURCE FILE BROWSER</Text>
+              </If>
               <If when={screen() === "jobs"}><Text class="text-secondary">{`${results().length} READY`}</Text></If>
             </View>
             <Scroll class="flex-1">
@@ -522,7 +582,7 @@ function App() {
             checked={usePane()}
             onChange={({ checked }) => usePane.set(checked)}
             accessibilityLabel="Run in a Rex pane"
-            class="flex-row items-center gap-1 ml-4"
+            class="self-start flex-row items-center gap-2 py-1"
           >
             <Text class="text-muted-foreground">Run in a Rex pane</Text>
           </Checkbox>
@@ -530,28 +590,41 @@ function App() {
 
           <If when={screen() === "convert"}>
             <View class={compact() ? "gap-4" : "gap-5"}>
-              <Button accessibilityLabel="Filter files" onPress={() => filterOpen.set(!filterOpen())} class="self-start">
-                <Text class="text-muted-foreground">{`[/] Filter: ${filter() || "*"}   (${env.files.length} entries, ${selected().length || (source() ? 1 : 0)} selected)`}</Text>
-              </Button>
-              <If when={filterOpen()}><Field label="Filename filter" value={filter} onChange={filter.set} placeholder="Type to filter" /></If>
-              <View class="flex-row border-b border-border px-1 py-1">
-                <Text class="flex-1 text-muted-foreground">SEL   FILENAME</Text>
-                <If when={!compact()}><Text class="text-muted-foreground">TYPE     SIZE     STATUS</Text></If>
+              <View class="bg-browser py-2 gap-2">
+                <Button accessibilityLabel="Filter files" onPress={() => filterOpen.set(!filterOpen())} class="self-start">
+                  <Text class="text-muted-foreground">{`[/] Filter: ${filter() || "*"}   (${env.files.length} entries, ${selected().length || (source() ? 1 : 0)} selected)`}</Text>
+                </Button>
+                <If when={filterOpen()}><Field label="Filename filter" value={filter} onChange={filter.set} placeholder="Type to filter" /></If>
+                <View class="flex-row border-b border-border px-1 py-1 bg-browser">
+                  <Text class="flex-1 text-muted-foreground bg-browser">SEL   FILENAME</Text>
+                  <If when={!compact()}><Text class="text-muted-foreground bg-browser">TYPE     SIZE     STATUS</Text></If>
+                </View>
+                <Each of={env.files.filter(file => file.name.toLowerCase().includes(filter().toLowerCase()))} key={(file) => file.name}>
+                  {(file) => <Button onPress={() => toggleFile(file().name)} accessibilityLabel={file().name}
+                    class="flex-row px-1 hover:bg-muted focus:bg-accent" classList={{"bg-primary": source() === file().name}}>
+                    <Text class="flex-1 text-foreground">{`${source() === file().name ? ">[x]" : selected().includes(file().name) ? " [x]" : " [ ]"}  ${file().name}`}</Text>
+                    <If when={!compact()}><Text class="text-muted-foreground">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}  LOCAL`}</Text></If>
+                  </Button>}
+                </Each>
+                <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start">
+                  <Text class="text-muted-foreground">[o] Open path</Text>
+                </Button>
+                <If when={manualOpen()}><View class="gap-1">
+                  <Text class="text-muted-foreground">Source file or folder</Text>
+                  <Input accessibilityLabel="Source file or folder" value={source()} placeholder="Type or paste a path"
+                    onChange={({value}) => editPath(value)} onBlur={() => { dismissCompletion(); cachedDirectory = undefined; }}
+                    class="border border-border focus:border-primary bg-muted px-3 py-2 text-foreground" />
+                  <If when={suggestions().length > 0}><View class="bg-muted px-2 py-1">
+                    <Each of={suggestions().slice(Math.floor(highlighted() / 5) * 5, Math.floor(highlighted() / 5) * 5 + 5)} key={entry => entry.name}>
+                      {entry => <Text classList={{"bg-primary text-primary-foreground": suggestions()[highlighted()]?.name === entry().name}}>
+                        {`${suggestions()[highlighted()]?.name === entry().name ? "› " : "  "}${entry().name}${entry().folder ? "/" : ""}`}
+                      </Text>}
+                    </Each>
+                    <Text class="text-muted-foreground">↑↓ Select   Tab Complete   Esc Dismiss</Text>
+                  </View></If>
+                  <If when={pickerOpen()} else={<Button onPress={openPicker}><Text>Browse folders…</Text></Button>}><PathPicker /></If>
+                </View></If>
               </View>
-              <Each of={env.files.filter(file => file.name.toLowerCase().includes(filter().toLowerCase()))} key={(file) => file.name}>
-                {(file) => <Button onPress={() => toggleFile(file().name)} accessibilityLabel={file().name}
-                  class="flex-row px-1 hover:bg-muted focus:bg-accent" classList={{"bg-primary": source() === file().name}}>
-                  <Text class="flex-1 text-foreground">{`${source() === file().name ? ">[x]" : selected().includes(file().name) ? " [x]" : " [ ]"}  ${file().name}`}</Text>
-                  <If when={!compact()}><Text class="text-muted-foreground">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}  LOCAL`}</Text></If>
-                </Button>}
-              </Each>
-              <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start">
-                <Text class="text-muted-foreground">[o] Open path</Text>
-              </Button>
-              <If when={manualOpen()}><View class="gap-1">
-                <Field label="Source file or folder" value={source} onChange={pickSource} placeholder="Type or paste a path" />
-                <If when={pickerOpen()} else={<Button onPress={openPicker}><Text>Browse folders…</Text></Button>}><PathPicker /></If>
-              </View></If>
               <Button accessibilityLabel="Conversion options" onPress={() => optionsOpen.set(!optionsOpen())} class="self-start">
                 <Text class="text-muted-foreground">{optionsOpen() ? "▾ Conversion options" : "▸ Conversion options"}</Text>
               </Button>
@@ -561,7 +634,7 @@ function App() {
                     placeholder={source().trim() ? defaultOutput(resolvePath(source(), env)) : "Beside the source file"} />
                   <If when={isEpub()}>
                     <Checkbox checked={repair()} onChange={({ checked }) => repair.set(checked)}
-                      accessibilityLabel="Repair EPUB" class="flex-row items-center gap-1">
+                      accessibilityLabel="Repair EPUB" class="self-start flex-row items-center gap-2 py-1">
                       <Text>Repair EPUB validation errors</Text>
                     </Checkbox>
                     <If when={saveJob()}>
@@ -572,7 +645,7 @@ function App() {
               </If>
               <If when={isEpub()}>
                 <Checkbox checked={saveJob()} onChange={({ checked }) => saveJob.set(checked)}
-                  accessibilityLabel="Save to my account" class="flex-row items-center gap-1">
+                  accessibilityLabel="Save to my account" class="self-start flex-row items-center gap-2 py-1">
                   <Text>Save progress and ZIP to my account</Text>
                 </Checkbox>
                 <If when={saveJob() && jobId()}>
@@ -673,8 +746,8 @@ function App() {
               </View>
             </Scroll>
             <If when={screen() === "convert"}>
-              <View class="border-t border-border bg-muted px-2 py-1 gap-2 flex-row items-center flex-wrap">
-                <Text class="flex-1 text-muted-foreground">{`Format: [Text-Fabric]  Dest: ${destination() || "—"}`}</Text>
+              <View class="border-t border-border bg-browser px-2 py-1 gap-2 flex-row items-center flex-wrap">
+                <Text class="flex-1 text-muted-foreground bg-browser">{`Format: [Text-Fabric]  Dest: ${destination() || "—"}`}</Text>
                 <Button accessibilityLabel="Start conversion" disabled={busy()} onPress={convert} class="bg-primary px-2 py-1">
                   <Text class="text-primary-foreground">{source() ? `[c] Convert ${selected().length || 1} selected` : "[c] Convert → TF"}</Text>
                 </Button>

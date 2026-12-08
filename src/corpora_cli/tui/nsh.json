@@ -46,7 +46,8 @@
         "secondary": "#E8B124",
         "destructive": "#FFB4AB",
         "ring": "#615FFF",
-        "radius": 0
+        "radius": 0,
+        "browser": "#385977"
       },
       "light": {
         "background": "#FFFFFF",
@@ -62,7 +63,8 @@
         "secondary": "#795900",
         "destructive": "#BA1A1A",
         "ring": "#432DD7",
-        "radius": 0
+        "radius": 0,
+        "browser": "#acceef"
       }
     }
   }

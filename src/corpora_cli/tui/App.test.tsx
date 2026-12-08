@@ -65,6 +65,12 @@ const fakes = {
         const payload = index < 0 ? { status: "uploading" } : { path: args[index + 1], size: 128 };
         return { code: 0, stdout: JSON.stringify(payload), stderr: "" };
       }
+      if (args[0] === "tui-list-sources") {
+        const entries = args[2].endsWith("Books/")
+          ? [{ name: "Alpha.epub", folder: false }, { name: "Beta.epub", folder: false }]
+          : [{ name: "Books", folder: true }];
+        return { code: 0, stdout: JSON.stringify({ entries }), stderr: "" };
+      }
       if (args[0] === "validate") {
         return {
           code: 0,
@@ -183,4 +189,18 @@ test("desktop focus frame and keymap reach the bottom of the terminal", async ()
   const rows = snapshot.rows.map((row: { symbol: string }[]) => row.map(cell => cell.symbol).join(""));
   expect(rows[38].includes("└")).toBe(true);
   expect(rows.findIndex((row: string) => row.includes("KEYMAP")) > 25).toBe(true);
+});
+
+test("Tab completes the highlighted path one component at a time", async () => {
+  const app = await openFaked();
+  if (!app) return;
+  await app.type("label:Source file or folder", "Bo");
+  await app.waitFor("text:› Books/");
+  await app.keyboard.press("tab");
+  await app.waitFor("text:› Alpha.epub");
+  await app.keyboard.press("down");
+  await app.waitFor("text:› Beta.epub");
+  await app.keyboard.press("tab");
+  expect(app.texts()).toContain("Books/Beta.epub");
+  expect(app.texts()).not.toContain("↑↓ Select   Tab Complete   Esc Dismiss");
 });
