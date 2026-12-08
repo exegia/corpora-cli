@@ -265,11 +265,18 @@ so. Paths typed in the app are read against the directory it was started in.
 
 Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
 job in your account, start the TUI with your signed-in user's access token in
-`CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my account**.
+`CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
 with the same source and output to retry. Open **Completed** after conversion, or enter a saved job ID there to check
 progress or save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
+
+Press **[!]** beside a field or option to show what it does. In **Queue**, a red banner
+marks whether EPUB validation failed or the conversion stopped. Press **l** for the log or
+**r** to retry. **Validation** marks a failed check the same way, above its reasons,
+checks and stats. Press **?** for the full list of keyboard shortcuts.
+
+To work on the app itself, see [its README](src/corpora_cli/tui/README.md).
 
 ```bash
 corpora sidecar convert book.epub -o book-tf --save-job

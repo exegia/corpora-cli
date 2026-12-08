@@ -7,7 +7,7 @@ FORMULA  := $(TAP)/cli
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tap style audit install test pytest install-script ci tui-test docs
+.PHONY: help tap style audit install test pytest install-script ci tui tui-dev tui-check tui-test docs
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -44,13 +44,37 @@ install-script: ## Lint install.sh exactly like CI's brew style (shellcheck --en
 
 ci: style audit install test pytest ## Everything the PR check job runs
 
+# ── Terminal app ──────────────────────────────────────────────────────────────
+# The NSH app in src/corpora_cli/tui (see its README). `uv run` puts this
+# checkout's `corpora` first on PATH, which is the only command the app runs.
+# `tui-dev` runs the sources in place with hot reload; `tui` runs them as users
+# get them, through `corpora tui` and its staged copy. Typed paths in `tui-dev`
+# resolve against TUI_CWD; pass extra nsh flags in NSH_ARGS (e.g. --fps, -v).
+
+TUI_APP  := src/corpora_cli/tui
+TUI_CWD  ?= $(CURDIR)
+NSH_ARGS ?=
+NEED_NSH  = @command -v nsh >/dev/null || { echo "nsh is not on PATH: install it from https://nsh.dev" >&2; exit 2; }
+
+tui: ## Run the terminal app as installed (`corpora tui`, staged copy)
+	$(NEED_NSH)
+	uv run corpora tui
+
+tui-dev: ## Run the terminal app from source with hot reload (TUI_CWD=, NSH_ARGS=)
+	$(NEED_NSH)
+	cd $(TUI_APP) && CORPORA_TUI_CWD="$(TUI_CWD)" uv run nsh run App.tsx --target tui $(NSH_ARGS)
+
+tui-check: ## Type-check the terminal app
+	$(NEED_NSH)
+	cd $(TUI_APP) && nsh check
+
+tui-test: tui-check ## Type-check and test the terminal app (needs nsh on PATH)
+	cd $(TUI_APP) && nsh test
+
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they
 # can't drift from what `corpora_cli.ui` prints. The SVGs come out of Rich's
 # own exporter; the GIF needs a real terminal, so it goes through vhs.
-
-tui-test: ## Type-check and test the terminal app (needs nsh on PATH)
-	cd src/corpora_cli/tui && nsh check && nsh test
 
 docs: ## Re-record the README's terminal shots (recordings/*.svg + the convert GIF)
 	@command -v uv >/dev/null || brew install uv
