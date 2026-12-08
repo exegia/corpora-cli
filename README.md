@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/git-banner.png" alt="corpora logo">
+  <img src="https://docs.exegia.co/images/cli/git-banner.png" alt="corpora logo">
 </p>
 
 # corpora/cli
@@ -7,7 +7,7 @@
 **Docs:** [docs.exegia.co/cli](https://docs.exegia.co/cli): install, every command, and what each option does.
 
 The local worker protocol for the desktop app is documented in
-[Sidecar protocol v1](docs/sidecar-protocol-v1.md). `corpora sidecar --protocol 1`
+[Sidecar protocol v1](https://docs.exegia.co/cli/sidecar-protocol-v1). `corpora sidecar --protocol 1`
 and `corpora convert` implement its first EPUB-to-Text-Fabric job. The
 `corpora-core` converters are separate executables and are not bundled with this
 package; the sidecar advertises EPUB conversion only when both EPUB tools are
@@ -23,7 +23,7 @@ is available today. `corpora convert` writes Text-Fabric bundles with the
 ![Static Badge](https://img.shields.io/badge/license-MIT-black?style=for-the-badge)
 ![Static Badge](https://img.shields.io/badge/homebrew-exegia%2Fcorpora%2Fcli-black?style=for-the-badge)
 
-![Create a manual link with Python, retrieve its exact passage with the CLI, and reject a stale revision](docs/corpora-references.gif)
+![Create a manual link with Python, retrieve its exact passage with the CLI, and reject a stale revision](https://docs.exegia.co/images/cli/corpora-references.gif)
 
 `corpora` is the command-line and terminal-UI layer over
 [corpora-core](https://github.com/exegia/corpora-core): it converts sources,
@@ -62,7 +62,7 @@ Verify the install:
 corpora --help
 ```
 
-<img src="docs/corpora-help.svg" alt="corpora --help output" width="760">
+<img src="https://docs.exegia.co/images/cli/corpora-help.svg" alt="corpora --help output" width="760">
 
 ### Without Homebrew
 
@@ -109,7 +109,7 @@ linking from snapshots. They need the next CLI release; `check` and `retrieve`
 are already released.
 
 For a complete copy-and-run example that creates a link with Python and retrieves
-it through the CLI, see [the reference linking demo](docs/reference-linking.md).
+it through the CLI, see [the reference linking demo](https://docs.exegia.co/cli/reference-linking).
 The GIF above shows real command results using synthetic, offline text snapshots.
 
 ## C-USX direction
@@ -170,12 +170,12 @@ or missing core tools, 130 cancelled. EPUB archives may be up to 500 MiB.
 > longer accepted. The `--name`, `--description`, `--category` and `--force`
 > options were removed.
 
-<img src="docs/corpora-convert-help.svg" alt="corpora convert --help output" width="760">
+<img src="https://docs.exegia.co/images/cli/corpora-convert-help.svg" alt="corpora convert --help output" width="760">
 
 `corpora convert-epub SOURCE --output DIR` remains as the EPUB-only form of the
 same command.
 
-<img src="docs/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
+<img src="https://docs.exegia.co/images/cli/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
 ### Save EPUB progress and the full bundle
 
@@ -192,7 +192,7 @@ Use `--api-url` to select an API deployment with the handoff endpoints (default
 `https://api.exegia.co`). `--repair` and `--max-slots` apply to the local converter.
 The terminal prints the job ID on success. A client app can spawn
 `corpora sidecar convert` with those same arguments to stream JSON progress and
-receive the bundle endpoint, size and SHA-256 on success. [Client contract](docs/sidecar-protocol-v1.md#one-conversion-per-client-process).
+receive the bundle endpoint, size and SHA-256 on success. [Client contract](https://docs.exegia.co/cli/sidecar-protocol-v1#one-conversion-per-client-process).
 
 The sibling `.book-tf.handoff/` directory
 holds the receipt and, until completion is acknowledged, the full ZIP for retries.
@@ -224,7 +224,7 @@ A bundle directory is staged as a ZIP of its `.tf` files first. Exit codes: 0
 valid, 1 not valid (or the validator crashed), 2 a bad request, a refusal from
 core (an unsupported or oversized archive) or a missing validator.
 
-<img src="docs/corpora-validate.svg" alt="corpora validate output">
+<img src="https://docs.exegia.co/images/cli/corpora-validate.svg" alt="corpora validate output">
 
 `validate` answers "is the corpus internally sound?". Whether it faithfully
 represents the document it was converted from is what `schema` and `reconcile`
