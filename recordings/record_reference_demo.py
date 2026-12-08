@@ -23,7 +23,9 @@ def execute(args: list[str], *, expected: int = 0) -> subprocess.CompletedProces
 def record() -> None:
     with tempfile.TemporaryDirectory(prefix="corpora-reference-demo-") as temporary:
         directory = Path(temporary) / "demo-link"
-        created = execute([sys.executable, str(ROOT / "docs/reference_demo.py"), str(directory)])
+        created = execute(
+            [sys.executable, str(ROOT / "recordings/reference_demo.py"), str(directory)]
+        )
         reference = json.loads((directory / "reference.json").read_text())
         cli = [sys.executable, "-m", "corpora_cli.cli", "references"]
         checked = execute([*cli, "check", str(directory / "reference.json")])
@@ -54,7 +56,7 @@ def record() -> None:
         if stale.stdout:
             raise RuntimeError("stale selection emitted text")
         blocks = [
-            ("$ python docs/reference_demo.py demo-link", created.stdout.strip()),
+            ("$ python recordings/reference_demo.py demo-link", created.stdout.strip()),
             (
                 "$ corpora references check demo-link/reference.json",
                 "JSON summary: resolved / pending review / draft. Same ID preserved.",
@@ -75,7 +77,7 @@ def record() -> None:
             transcript.extend(
                 (command, result.stdout, result.stderr, f"Exit: {result.returncode}\n")
             )
-        (ROOT / "docs/reference-demo.txt").write_text("\n".join(transcript), encoding="utf-8")
+        (ROOT / "recordings/reference-demo.txt").write_text("\n".join(transcript), encoding="utf-8")
         render(blocks)
 
 
@@ -114,13 +116,13 @@ def render(blocks: list[tuple[str, str]]) -> None:
             raise RuntimeError("demo output exceeds the frame; do not truncate evidence")
         frames.append(frame)
     frames[0].save(
-        ROOT / "docs/corpora-references.gif",
+        ROOT / "recordings/corpora-references.gif",
         save_all=True,
         append_images=frames[1:],
         duration=[3000, 3000, 4000, 6000],
         loop=0,
     )
-    print("Recorded docs/corpora-references.gif and docs/reference-demo.txt")
+    print("Recorded recordings/corpora-references.gif and recordings/reference-demo.txt")
 
 
 if __name__ == "__main__":

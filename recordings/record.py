@@ -1,21 +1,21 @@
-"""Regenerate the README's terminal shots (``docs/*.svg``).
+"""Regenerate the README's terminal shots (``recordings/*.svg``).
 
-Every shot is a real Rich console recording, drawn by `docs/terminal_svg.py`
+Every shot is a real Rich console recording, drawn by `recordings/terminal_svg.py`
 in the design's terminal format, so the images can't drift from the styling
-the CLI actually prints — re-run this after touching `ui` and the README
-updates itself.
+the CLI actually prints. After changing `ui`, regenerate the shots and copy them
+to the CLI image directory in corpora-docs.
 
 ``corpora --help`` / ``convert --help`` are real runs. The ``validate`` and
 ``show`` shots run the real commands against stand-in corpora-core results, so
 recording them needs neither the core tools nor a corpus on this machine.
 
 The conversion GIF is the one thing not made here — it needs a real terminal
-and the corpora-core EPUB tools on ``PATH``; see ``docs/convert.tape`` (vhs).
+and the corpora-core EPUB tools on ``PATH``; see ``recordings/convert.tape`` (vhs).
 
 Usage::
 
     make docs          # this script, then the vhs tape
-    uv run python docs/record.py
+    uv run python recordings/record.py
 """
 
 from __future__ import annotations
@@ -26,12 +26,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-DOCS = Path(__file__).resolve().parent
-sys.path.insert(0, str(DOCS))
+RECORDINGS = Path(__file__).resolve().parent
+sys.path.insert(0, str(RECORDINGS))
 
 WIDTH = 88
 
-# The shots are rendered by docs/terminal_svg.py — Rich's own exporter has its
+# The shots are rendered by recordings/terminal_svg.py — Rich's own exporter has its
 # type size, line height and padding baked in, and the design calls for a
 # different grid.
 import terminal_svg  # noqa: E402
@@ -146,7 +146,7 @@ def _recorder() -> Console:
 
 @contextlib.contextmanager
 def _shot(name: str):
-    """Point the CLI's output at a recorder, then write ``docs/<name>.svg``."""
+    """Point the CLI's output at a recorder, then write ``recordings/<name>.svg``."""
     from typer import rich_utils
 
     console = _recorder()
@@ -166,8 +166,8 @@ def _shot(name: str):
         ui.err, ui.out, ui.spinner = saved
         if saved_factory is not None:
             rich_utils._get_rich_console = saved_factory
-    path = terminal_svg.save(console, DOCS / f"{name}.svg")
-    print(f"wrote {path.relative_to(DOCS.parent)}")
+    path = terminal_svg.save(console, RECORDINGS / f"{name}.svg")
+    print(f"wrote {path.relative_to(RECORDINGS.parent)}")
 
 
 def main() -> int:
