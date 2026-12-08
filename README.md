@@ -265,9 +265,9 @@ so. Paths typed in the app are read against the directory it was started in.
 
 For an EPUB, **Convert** runs the local sidecar and shows its progress. To keep a
 job in your account, start the TUI with your signed-in user's access token in
-`CORPORA_USER_TOKEN` and select **Save progress and bundle to my account**.
-Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. In **Jobs**, enter the ID to check
+`CORPORA_USER_TOKEN` and select **Save progress and ZIP to my account**.
+Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
+with the same source and output to retry. Select **Open saved job** after conversion, or enter the ID in **Jobs** to check
 progress or save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 

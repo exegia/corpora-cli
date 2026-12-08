@@ -110,10 +110,10 @@ async function openFaked() {
 
 test("the three screens are reachable (also on a real terminal)", async () => {
   const app = (await openFaked()) ?? (await open("./App.tsx"));
-  expect(app.texts()).toContain("Source");
+  expect(app.texts()).toContain("Source file or folder");
   await app.press("Validate");
   await app.waitFor("text:Corpus");
-  expect(app.texts()).not.toContain("Source");
+  expect(app.texts()).not.toContain("Source file or folder");
   await app.press("Browse");
   await app.waitFor("text:Load sections");
 });
@@ -123,7 +123,7 @@ test("validating shows the verdict and the checks", async () => {
   if (app === null) return; // needs the faked command: headless only
   await app.press("Validate");
   await app.type("label:Corpus", "book-tf");
-  await app.press("text:Validate >> nth=1");
+  await app.press("Check corpus");
   await app.waitFor("text:Validation: valid");
   expect(app.texts()).toContain("text_fabric_load: pass");
   expect(app.texts()).toContain("max_slot: 103");
@@ -158,4 +158,19 @@ test("reopened Jobs screen checks owner progress and saves the ZIP", async () =>
 test("a cleanup failure identifies the staging directory", () => {
   expect(sidecarError({ code: "cleanup_incomplete", message: "Cleanup failed.", staging_path: "/tmp/stage" }))
     .toBe("cleanup_incomplete: Cleanup failed. Inspect staging directory: /tmp/stage");
+});
+
+test("conversion options follow the source format", async () => {
+  const app = (await openFaked()) ?? (await open("./App.tsx"));
+  expect(app.texts()).not.toContain("Output folder");
+  await app.press("label:Conversion options");
+  await app.waitFor("text:Output folder");
+  expect(app.texts()).not.toContain("Repair EPUB validation errors");
+  await app.type("label:Source file or folder", "book.epub");
+  await app.waitFor("text:Repair EPUB validation errors");
+  await app.press("label:Save to my account");
+  await app.waitFor("text:Job ID");
+  await app.press("label:Conversion options");
+  await app.waitFor("text:Start conversion");
+  expect(app.texts()).not.toContain("Output folder");
 });

@@ -41,16 +41,17 @@ type Screen = "convert" | "validate" | "browse" | "jobs";
 function ScreenTab(props: { name: Screen; title: string; current: () => Screen; onSelect: (s: Screen) => void }) {
   return (
     <Button
+      accessibilityLabel={props.title}
       role="tab"
       selected={props.current() === props.name}
       onPress={() => props.onSelect(props.name)}
-      class="px-3 py-1 rounded-(--radius) selected:bg-primary hover:bg-muted"
+      class="px-2 py-1 rounded-(--radius) selected:bg-primary hover:bg-muted focus:bg-accent"
     >
       <Text
         class="text-foreground"
         classList={{ "text-primary-foreground font-semibold": props.current() === props.name }}
       >
-        {props.title}
+        {props.current() === props.name ? `▸ ${props.title}` : props.title}
       </Text>
     </Button>
   );
@@ -65,7 +66,7 @@ function Field(props: { label: string; value: () => string; onChange: (v: string
         onChange={({ value }) => props.onChange(value)}
         placeholder={props.placeholder}
         accessibilityLabel={props.label}
-        class="border border-border rounded-(--radius) px-2 py-1 text-foreground"
+        class="border border-border focus:border-primary bg-muted rounded-(--radius) px-3 py-2 text-foreground"
       />
     </View>
   );
@@ -109,6 +110,9 @@ function App() {
   const source = signal("");
   const output = signal("");
   const repair = signal(false);
+  const optionsOpen = signal(false);
+  const completedJob = signal("");
+  const isEpub = () => /\.epub$/i.test(source().trim());
   const saveJob = signal(false);
   const jobId = signal("");
   const archive = signal("");
@@ -167,10 +171,11 @@ function App() {
 
   function convert() {
     if (source().trim() === "") return finish("Name a source: an EPUB, TEI or PDF file.", true);
-    const args = convertArgs({ source: source(), output: output(), repair: repair() }, env);
+    const args = convertArgs({ source: source(), output: output(), repair: isEpub() && repair() }, env);
     const target = args[3];
+    completedJob.set("");
     status.set(`Converting to ${target}…`);
-    if (/\.epub$/i.test(source().trim())) {
+    if (isEpub()) {
       const argsForSidecar = ["sidecar", ...args];
       const saving = saveJob();
       if (saving) argsForSidecar.push(...(jobId().trim() ? ["--job-id", jobId().trim()] : ["--save-job"]));
@@ -179,11 +184,13 @@ function App() {
       stream(argsForSidecar, (code) => {
         if (code !== 0 || outcome !== "succeeded") return finish(detail || `Conversion failed (exit ${code}).`, true);
         corpus.set(target);
+        if (saving) completedJob.set(jobId());
         finish(saving ? `Saved job ${jobId()}` : `Converted: ${target}`, false);
       }, (line) => {
         let event;
         try { event = JSON.parse(line); } catch { return; }
         if (saving && event.job_id) jobId.set(event.job_id);
+        if (event.type === "progress") status.set(`Converting · ${event.phase}`);
         if (event.type === "finished") outcome = event.outcome;
         if (event.type === "error" || event.error) detail = sidecarError(event.error || event);
         if (event.outcome === "cancelled") detail = "Conversion cancelled.";
@@ -257,14 +264,20 @@ function App() {
     });
   }
 
+  function navigate(next: Screen) {
+    if (screen() === next) return;
+    screen.set(next);
+    if (!busy()) { status.set(""); failed.set(false); }
+  }
+
   return (
-    <View class="flex-1 bg-background p-2 gap-2">
-      <View class="flex-row items-center gap-2">
-        <Text class="font-bold text-foreground">corpora</Text>
-        <ScreenTab name="convert" title="Convert" current={screen} onSelect={screen.set} />
-        <ScreenTab name="jobs" title="Jobs" current={screen} onSelect={screen.set} />
-        <ScreenTab name="validate" title="Validate" current={screen} onSelect={screen.set} />
-        <ScreenTab name="browse" title="Browse" current={screen} onSelect={screen.set} />
+    <View class="flex-1 bg-background px-4 py-2 gap-4">
+      <View class="flex-row items-center flex-wrap gap-2 py-2">
+        <Text class="font-bold text-cyan-400">Corpora</Text>
+        <ScreenTab name="convert" title="Convert" current={screen} onSelect={navigate} />
+        <ScreenTab name="jobs" title="Jobs" current={screen} onSelect={navigate} />
+        <ScreenTab name="validate" title="Validate" current={screen} onSelect={navigate} />
+        <ScreenTab name="browse" title="Browse" current={screen} onSelect={navigate} />
         <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !/\.epub$/i.test(source().trim())))}>
           <Checkbox
             checked={usePane()}
@@ -280,56 +293,78 @@ function App() {
       <Scroll class="flex-1">
         <View class="gap-3 p-1">
           <If when={screen() === "convert"}>
-            <View class="gap-3">
-              <Field label="Source" value={source} onChange={(value) => { source.set(value); jobId.set(""); }} placeholder="book.epub, edition.xml or scan.pdf" />
-              <Field
-                label="Output bundle"
-                value={output}
-                onChange={output.set}
-                placeholder={source().trim() ? defaultOutput(resolvePath(source(), env)) : "beside the source, named <source>-tf"}
-              />
-              <Checkbox
-                checked={repair()}
-                onChange={({ checked }) => repair.set(checked)}
-                accessibilityLabel="Repair EPUB"
-                class="flex-row items-center gap-1"
-              >
-                <Text class="text-foreground">Repair the EPUB before converting</Text>
-              </Checkbox>
-              <If when={/\.epub$/i.test(source().trim())}>
+            <View class="gap-4">
+              <Text class="font-bold text-foreground py-2">Convert to Text-Fabric</Text>
+              <Field label="Source file or folder" value={source} onChange={(value) => {
+                source.set(value); jobId.set(""); completedJob.set(""); log.set([]);
+                if (!busy()) status.set("");
+              }} placeholder="Path to an EPUB, TEI or PDF" />
+              <If when={source().trim() && !optionsOpen()}>
+                <Text class="text-muted-foreground">{`Output  ${resolvePath(output(), env) || defaultOutput(resolvePath(source(), env))}`}</Text>
+              </If>
+              <Button accessibilityLabel="Conversion options" onPress={() => optionsOpen.set(!optionsOpen())}
+                class="self-start px-2 py-1 hover:bg-muted focus:bg-accent">
+                <Text class="text-foreground">{optionsOpen() ? "▾ Conversion options" : "▸ Conversion options"}</Text>
+              </Button>
+              <If when={optionsOpen()}>
+                <View class="border-l border-border pl-3 gap-2">
+                  <Field label="Output folder" value={output} onChange={output.set}
+                    placeholder={source().trim() ? defaultOutput(resolvePath(source(), env)) : "Beside the source file"} />
+                  <If when={isEpub()}>
+                    <Checkbox checked={repair()} onChange={({ checked }) => repair.set(checked)}
+                      accessibilityLabel="Repair EPUB" class="flex-row items-center gap-1">
+                      <Text>Repair EPUB validation errors</Text>
+                    </Checkbox>
+                    <If when={saveJob()}>
+                      <Field label="Job ID" value={jobId} onChange={jobId.set} placeholder="Leave blank for a new job, or enter an ID to retry" />
+                    </If>
+                  </If>
+                </View>
+              </If>
+              <If when={isEpub()}>
                 <Checkbox checked={saveJob()} onChange={({ checked }) => saveJob.set(checked)}
                   accessibilityLabel="Save to my account" class="flex-row items-center gap-1">
-                  <Text>Save progress and bundle to my account</Text>
+                  <Text>Save progress and ZIP to my account</Text>
                 </Checkbox>
-                <If when={saveJob()}>
-                  <Field label="Job ID" value={jobId} onChange={jobId.set} placeholder="Leave blank for a new job, or enter an ID to retry" />
+                <If when={saveJob() && jobId() && !completedJob()}>
+                  <Text class="text-muted-foreground">{`Job ID  ${jobId()}`}</Text>
                 </If>
               </If>
-              <Action title="Convert" busy={busy} onPress={convert} />
-              <Lines title="Converter output" lines={log} />
+              <Action title="Start conversion" busy={busy} onPress={convert} />
+              <If when={completedJob() && !busy()}>
+                <Button onPress={() => { jobId.set(completedJob()); navigate("jobs"); }}
+                  class="self-start px-2 py-1 bg-muted hover:bg-accent focus:bg-accent">
+                  <Text>Open saved job →</Text>
+                </Button>
+              </If>
+              <Lines title="Conversion activity" lines={log} />
             </View>
           </If>
 
           <If when={screen() === "jobs"}>
-            <View class="gap-3">
-              <Field label="Saved job ID" value={jobId} onChange={jobId.set} placeholder="Job UUID" />
+            <View class="gap-4">
+              <Text class="font-bold text-foreground py-2">Retrieve a saved conversion</Text>
+              <Field label="Saved job ID" value={jobId} onChange={jobId.set} placeholder="Paste the ID from a saved EPUB conversion" />
               <Action title="Check progress" busy={busy} onPress={() => {
                 if (!jobId().trim()) return finish("Enter the saved job ID.", true);
                 query(["sidecar", "job", jobId().trim()], (data) => `Job status: ${data.status}`);
               }} />
-              <Field label="Save ZIP as" value={archive} onChange={archive.set} placeholder="edition.zip" />
-              <Action title="Download bundle" busy={busy} onPress={() => {
-                if (!jobId().trim() || !archive().trim()) return finish("Enter the job ID and a new ZIP filename.", true);
-                query(["sidecar", "job", jobId().trim(), "--output", resolvePath(archive(), env)],
-                  (data) => `Saved ${data.size} bytes to ${data.path}`);
-              }} />
+              <If when={jobId().trim()}>
+                <Field label="Save ZIP as" value={archive} onChange={archive.set} placeholder="edition.zip" />
+                <Action title="Download bundle" busy={busy} onPress={() => {
+                  if (!jobId().trim() || !archive().trim()) return finish("Enter the job ID and a new ZIP filename.", true);
+                  query(["sidecar", "job", jobId().trim(), "--output", resolvePath(archive(), env)],
+                    (data) => `Saved ${data.size} bytes to ${data.path}`);
+                }} />
+              </If>
             </View>
           </If>
 
           <If when={screen() === "validate"}>
-            <View class="gap-3">
+            <View class="gap-4">
+              <Text class="font-bold text-foreground py-2">Validate a corpus</Text>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
-              <Action title="Validate" busy={busy} onPress={validate} />
+              <Action title="Check corpus" busy={busy} onPress={validate} />
               <If when={verdict()}>
                 {(result) => (
                   <View class="gap-2">
@@ -343,7 +378,8 @@ function App() {
           </If>
 
           <If when={screen() === "browse"}>
-            <View class="gap-3">
+            <View class="gap-4">
+              <Text class="font-bold text-foreground py-2">Browse corpus sections</Text>
               <Field label="Corpus" value={corpus} onChange={corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
               <Action title="Load sections" busy={busy} onPress={browse} />
               <If when={sections().length > 0}>
@@ -377,9 +413,14 @@ function App() {
         </View>
       </Scroll>
 
-      <Text classList={{ "text-destructive": failed(), "text-muted-foreground": !failed() }}>
-        {status() || "Tab moves between controls · Enter presses · Ctrl+C quits"}
-      </Text>
+      <If when={status()}>
+        <Text classList={{ "text-destructive": failed(), "text-foreground": !failed() }}>
+          {failed() ? `Error · ${status()}` : status()}
+        </Text>
+      </If>
+      <View class="px-1 py-1">
+        <Text class="text-muted-foreground">Tab / Shift+Tab move · Enter select · Ctrl+C quit</Text>
+      </View>
     </View>
   );
 }
