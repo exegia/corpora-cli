@@ -1,13 +1,30 @@
 // The corpora terminal app: convert, validate and browse through the `corpora`
 // command. Run it with `corpora tui` (that is `nsh run App.tsx --target tui`).
-import { token, colorScheme, keymap, mount, Scroll, Text, View } from "nsh";
+import { token, colorScheme, keymap, mount, signal, Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { titleFrames } from "./src/scramble";
 import { ScreenTab } from "./src/components";
 import { Inspector } from "./src/Inspector";
 import { compact, headerPath, railWidth } from "./src/layout";
 import { MainPanel } from "./src/MainPanel";
 import { Hierarchy } from "./src/screens/BrowseScreen";
 import { createStore, type Store } from "./src/store";
+
+function Brand() {
+  const frame = signal(0);
+  const timer = setInterval(() => {
+    frame.set(frame() + 1);
+    if (frame() === titleFrames.length - 1) clearInterval(timer);
+  }, 50);
+  return (
+    <View>
+      <Text accessibilityLabel="Corpora" style={{ color: "#ffb43f" }} class="font-mono font-bold">
+        {titleFrames[frame()]}
+      </Text>
+      <Text class="text-muted-foreground">Tools that follow the text, not the reader</Text>
+    </View>
+  );
+}
 
 function bindKeys(app: Store) {
   const { screen, busy, failure, paths } = app;
@@ -52,21 +69,17 @@ function App() {
       class="flex-1 p-1 gap-0"
       //  style={{ backgroundColor: token("background") }}
     >
-      <View
-        class="flex-row items-center border border-border px-3 gap-0" //style={{ backgroundColor: token("card") }}
-      >
-        <Text style={{ color: token("secondary") }} class="font-bold">
-          Corpora
+      <View class="border border-border px-3">
+        <View class="flex-row items-center gap-2">
+          <Brand />
+          <View class="flex-1" />
+          <Button onPress={app.toggleTheme} accessibilityLabel="Switch theme" class="px-2">
+            <Text class="text-foreground">{`[t] ${colorScheme().toUpperCase()}`}</Text>
+          </Button>
+        </View>
+        <Text class="text-muted-foreground">
+          {`TUI${env.version ? ` v${env.version}` : ""} [${headerPath(env.cwd || ".", env.version.length)}]`}
         </Text>
-        <If when={!compact() && env.version}>
-          <Text class="text-muted-foreground">{`TUI v${env.version}`}</Text>
-        </If>
-        <If when={!compact()}>
-          <Text class="flex-1 text-muted-foreground">{`${headerPath(env.cwd || ".")}`}</Text>
-        </If>
-        <Button onPress={app.toggleTheme} accessibilityLabel="Switch theme" class="px-2">
-          <Text class="text-foreground">{`[t] ${colorScheme().toUpperCase()}`}</Text>
-        </Button>
       </View>
       <View class="flex-1 gap-0" style={{ flexDirection: compact() ? "column" : "row" }}>
         <View

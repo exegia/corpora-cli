@@ -72,6 +72,9 @@ const fakes = {
         return { code: 0, stdout: JSON.stringify({ entries }), stderr: "" };
       }
       if (args[0] === "validate") {
+        if (args[1] === "broken-tf") {
+          return { code: 1, stdout: JSON.stringify({ valid: false, reasons: ["Missing otype.tf"] }), stderr: "" };
+        }
         return {
           code: 0,
           stdout: JSON.stringify({ valid: true, checks: { text_fabric_load: true }, stats: { max_slot: 103 }, reasons: [] }),
@@ -133,6 +136,19 @@ test("validating shows the verdict and the checks", async () => {
   await app.waitFor("text:Validation: valid");
   expect(app.texts()).toContain("text_fabric_load: pass");
   expect(app.texts()).toContain("max_slot: 103");
+});
+
+test("editing the corpus clears a failed verdict", async () => {
+  const app = await openFaked();
+  if (!app) return;
+  await app.press("Validation");
+  await app.type("label:Corpus", "broken-tf");
+  await app.press("Check corpus");
+  await app.waitFor("text:[!] Corpus validation failed");
+  expect(app.texts()).toContain("Missing otype.tf");
+  await app.type("label:Corpus", "-edited");
+  expect(app.texts()).not.toContain("Missing otype.tf");
+  expect(app.texts()).not.toContain("[!] Corpus validation failed");
 });
 
 test("browsing lists sections, opens passages and inspects a node", async () => {

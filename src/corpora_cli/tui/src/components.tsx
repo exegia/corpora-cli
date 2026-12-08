@@ -47,7 +47,7 @@ export function Hint(props: { label: string; detail: string }) {
         <Text class="text-secondary">[!]</Text>
       </Button>
       <If when={expanded()}>
-        <Text class="text-muted-foreground">{props.detail}</Text>
+        <Text class="text-primary">{props.detail}</Text>
       </If>
     </View>
   );
