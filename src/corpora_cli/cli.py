@@ -81,7 +81,7 @@ except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
 from corpora_cli import core_archive, core_tools, ui, workspace
-from corpora_cli.epub_handoff import HandoffError, handoff
+from corpora_cli.epub_handoff import HandoffError, handoff, read_owner_job
 from corpora_cli.epub_runtime import DEFAULT_MAX_SLOTS
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
@@ -393,6 +393,9 @@ def convert(
             help="EPUB: save progress and bundle to your account. Reuse the UUID on retry.",
         ),
     ] = None,
+    save_job: Annotated[
+        bool, typer.Option("--save-job", help="Create an owner job ID for this EPUB.")
+    ] = False,
     api_url: Annotated[
         str | None, typer.Option("--api-url", help="API origin for --job-id.")
     ] = None,
@@ -414,6 +417,14 @@ def convert(
     target = (output.expanduser() if output else _default_output(source)).absolute()
 
     machine = ctx.meta.get("sidecar_convert", False)
+    if save_job:
+        if job_id is not None or resolved_format is not ConvertFormat.EPUB:
+            raise ui.fail("--save-job requires an EPUB and creates a new job ID.")
+        job_id = uuid.uuid4()
+        if machine:
+            print(json.dumps({"type": "started", "job_id": str(job_id)}), flush=True)
+        else:
+            ui.note(f"Job ID: {job_id}")
     if api_url is not None and job_id is None:
         raise ui.fail("--api-url requires --job-id.")
     if resolved_format is not ConvertFormat.EPUB and (machine or job_id is not None):
@@ -490,6 +501,22 @@ def convert_epub(
 ) -> None:
     """Convert a local EPUB to a validated Text-Fabric bundle (same as `convert`)."""
     _run_epub_job(source, output, repair, max_slots)
+
+
+@sidecar_app.command("job")
+def owner_job(
+    job_id: uuid.UUID,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Save the full ZIP to a new file.")
+    ] = None,
+    api_url: Annotated[str, typer.Option("--api-url", help="Owner API origin.")] = DEFAULT_API,
+) -> None:
+    """Read an EPUB job's current progress or download its verified bundle."""
+    try:
+        print(json.dumps(read_owner_job(job_id, api_url, output)))
+    except (HandoffError, OSError, ValueError) as error:
+        print(json.dumps({"error": str(error)}))
+        raise typer.Exit(1) from error
 
 
 @sidecar_app.callback()

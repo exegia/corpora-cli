@@ -59,6 +59,11 @@ test("the section tree becomes rows", () => {
 const fakes = {
   process: {
     run: (_command: string, args: string[]) => {
+      if (args[0] === "sidecar" && args[1] === "job") {
+        const index = args.indexOf("--output");
+        const payload = index < 0 ? { status: "uploading" } : { path: args[index + 1], size: 128 };
+        return { code: 0, stdout: JSON.stringify(payload), stderr: "" };
+      }
       if (args[0] === "validate") {
         return {
           code: 0,
@@ -135,4 +140,16 @@ test("browsing lists sections, opens passages and inspects a node", async () => 
   await app.waitFor("text:ch 1 1  In the beginning");
   await app.press("text:ch 1 1  In the beginning");
   await app.waitFor("text:lemma: in");
+});
+
+test("reopened Jobs screen checks owner progress and saves the ZIP", async () => {
+  const app = await openFaked();
+  if (app === null) return;
+  await app.press("Jobs");
+  await app.type("label:Saved job ID", "00000000-0000-4000-8000-000000000001");
+  await app.press("Check progress");
+  await app.waitFor("text:Job status: uploading");
+  await app.type("label:Save ZIP as", "/tmp/edition.zip");
+  await app.press("Download bundle");
+  await app.waitFor("text:Saved 128 bytes to /tmp/edition.zip");
 });

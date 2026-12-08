@@ -35,7 +35,7 @@ function environment(): Environment {
   };
 }
 
-type Screen = "convert" | "validate" | "browse";
+type Screen = "convert" | "validate" | "browse" | "jobs";
 
 function ScreenTab(props: { name: Screen; title: string; current: () => Screen; onSelect: (s: Screen) => void }) {
   return (
@@ -108,6 +108,9 @@ function App() {
   const source = signal("");
   const output = signal("");
   const repair = signal(false);
+  const saveJob = signal(false);
+  const jobId = signal("");
+  const archive = signal("");
   const log = signal<string[]>([]);
 
   // Validate and browse share the corpus: what was just converted is next.
@@ -140,13 +143,14 @@ function App() {
   }
 
   /** Runs a command to the end, showing each line it prints as it arrives. */
-  function stream(args: string[], done: (code: number, stdout: string[]) => void) {
+  function stream(args: string[], done: (code: number, stdout: string[]) => void, onLine?: (line: string) => void) {
     busy.set(true);
     log.set([]);
     const printed: string[] = [];
     try {
       const child = spawn("corpora", args, { lines: true });
       child.on("stdout", (line) => {
+        if (onLine) return onLine(line);
         printed.push(line);
         log.update((lines) => [...lines, line]);
       });
@@ -165,6 +169,27 @@ function App() {
     const args = convertArgs({ source: source(), output: output(), repair: repair() }, env);
     const target = args[3];
     status.set(`Converting to ${target}…`);
+    if (/\.epub$/i.test(source().trim())) {
+      const argsForSidecar = ["sidecar", ...args];
+      const saving = saveJob();
+      if (saving) argsForSidecar.push(...(jobId().trim() ? ["--job-id", jobId().trim()] : ["--save-job"]));
+      let outcome = "";
+      let detail = "";
+      stream(argsForSidecar, (code) => {
+        if (code !== 0 || outcome !== "succeeded") return finish(detail || `Conversion failed (exit ${code}).`, true);
+        corpus.set(target);
+        finish(saving ? `Saved job ${jobId()}` : `Converted: ${target}`, false);
+      }, (line) => {
+        let event;
+        try { event = JSON.parse(line); } catch { return; }
+        if (saving && event.job_id) jobId.set(event.job_id);
+        if (event.type === "finished") outcome = event.outcome;
+        if (event.type === "error" || event.error) detail = event.error?.message || event.message;
+        const message = event.phase || event.message || detail;
+        if (message) log.update((lines) => [...lines.slice(-199), message]);
+      });
+      return;
+    }
     const command = usePane() ? inRexPane(args, "convert") : args;
     stream(command, (code) => {
       if (code !== 0) return finish(`Conversion failed (exit ${code}).`, true);
@@ -235,9 +260,10 @@ function App() {
       <View class="flex-row items-center gap-2">
         <Text class="font-bold text-foreground">corpora</Text>
         <ScreenTab name="convert" title="Convert" current={screen} onSelect={screen.set} />
+        <ScreenTab name="jobs" title="Jobs" current={screen} onSelect={screen.set} />
         <ScreenTab name="validate" title="Validate" current={screen} onSelect={screen.set} />
         <ScreenTab name="browse" title="Browse" current={screen} onSelect={screen.set} />
-        <If when={env.inRex}>
+        <If when={env.inRex && (screen() === "validate" || (screen() === "convert" && !/\.epub$/i.test(source().trim())))}>
           <Checkbox
             checked={usePane()}
             onChange={({ checked }) => usePane.set(checked)}
@@ -253,7 +279,7 @@ function App() {
         <View class="gap-3 p-1">
           <If when={screen() === "convert"}>
             <View class="gap-3">
-              <Field label="Source" value={source} onChange={source.set} placeholder="book.epub, edition.xml or scan.pdf" />
+              <Field label="Source" value={source} onChange={(value) => { source.set(value); jobId.set(""); }} placeholder="book.epub, edition.xml or scan.pdf" />
               <Field
                 label="Output bundle"
                 value={output}
@@ -268,8 +294,33 @@ function App() {
               >
                 <Text class="text-foreground">Repair the EPUB before converting</Text>
               </Checkbox>
+              <If when={/\.epub$/i.test(source().trim())}>
+                <Checkbox checked={saveJob()} onChange={({ checked }) => saveJob.set(checked)}
+                  accessibilityLabel="Save to my account" class="flex-row items-center gap-1">
+                  <Text>Save progress and bundle to my account</Text>
+                </Checkbox>
+                <If when={saveJob()}>
+                  <Field label="Job ID" value={jobId} onChange={jobId.set} placeholder="Leave blank for a new job, or enter an ID to retry" />
+                </If>
+              </If>
               <Action title="Convert" busy={busy} onPress={convert} />
               <Lines title="Converter output" lines={log} />
+            </View>
+          </If>
+
+          <If when={screen() === "jobs"}>
+            <View class="gap-3">
+              <Field label="Saved job ID" value={jobId} onChange={jobId.set} placeholder="Job UUID" />
+              <Action title="Check progress" busy={busy} onPress={() => {
+                if (!jobId().trim()) return finish("Enter the saved job ID.", true);
+                query(["sidecar", "job", jobId().trim()], (data) => `Job status: ${data.status}`);
+              }} />
+              <Field label="Save ZIP as" value={archive} onChange={archive.set} placeholder="edition.zip" />
+              <Action title="Download bundle" busy={busy} onPress={() => {
+                if (!jobId().trim() || !archive().trim()) return finish("Enter the job ID and a new ZIP filename.", true);
+                query(["sidecar", "job", jobId().trim(), "--output", resolvePath(archive(), env)],
+                  (data) => `Saved ${data.size} bytes to ${data.path}`);
+              }} />
             </View>
           </If>
 
