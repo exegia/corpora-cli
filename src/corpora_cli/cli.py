@@ -839,6 +839,17 @@ def _optional_tool():
         raise typer.Exit(2) from exc
 
 
+@app.command("tui-list-sources", hidden=True)
+def tui_list_sources(directory: Path) -> None:
+    """Return source picker entries for a local directory."""
+    try:
+        result = workspace.browse_sources(directory)
+    except (OSError, RuntimeError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(result))
+
+
 @app.command()
 def tui() -> None:
     """Open the terminal app: convert, validate and browse corpora interactively.

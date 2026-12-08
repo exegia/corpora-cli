@@ -89,6 +89,27 @@ def tui_argv(app_dir: Path) -> list[str]:
     return [str(nsh), "run", str(app_dir / "App.tsx"), "--target", "tui"]
 
 
+SOURCE_SUFFIXES = {".epub", ".xml", ".tei", ".pdf"}
+
+
+def browse_sources(directory: Path) -> dict:
+    """List one directory for the terminal picker without traversing its children."""
+    directory = directory.resolve(strict=True)
+    entries = []
+    with os.scandir(directory) as children:
+        for child in children:
+            try:
+                folder = child.is_dir()
+                if folder or (
+                    Path(child.name).suffix.lower() in SOURCE_SUFFIXES and child.is_file()
+                ):
+                    entries.append({"name": child.name, "folder": folder})
+            except OSError:
+                continue
+    entries.sort(key=lambda entry: (not entry["folder"], entry["name"].casefold(), entry["name"]))
+    return {"directory": str(directory), "parent": str(directory.parent), "entries": entries}
+
+
 def tui_environment() -> dict[str, str]:
     """The app's environment: this `corpora` first on PATH, and where it was started."""
     env = dict(os.environ)
@@ -101,10 +122,7 @@ def tui_environment() -> dict[str, str]:
     try:
         with os.scandir() as entries:
             for entry in entries:
-                if (
-                    Path(entry.name).suffix.lower() in {".epub", ".xml", ".tei", ".pdf"}
-                    and entry.is_file()
-                ):
+                if Path(entry.name).suffix.lower() in SOURCE_SUFFIXES and entry.is_file():
                     sources.append({"name": entry.name, "size": entry.stat().st_size})
                     if len(sources) == 100:
                         break

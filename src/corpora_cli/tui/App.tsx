@@ -357,6 +357,81 @@ function App() {
     selected.set([]); source.set(value); jobId.set("");
     if (!busy()) status.set("");
   }
+  type FolderEntry = { name: string; folder: boolean };
+  const pickerOpen = signal(false);
+  const directory = signal("");
+  const parentDirectory = signal("");
+  const entries = signal<FolderEntry[]>([]);
+  const prefix = signal("");
+  const page = signal(0);
+  const pickerMessage = signal("");
+  const loadingFolder = signal(false);
+  const matches = () => entries().filter(entry => entry.name.toLowerCase().includes(prefix().toLowerCase()));
+  const pageSize = 8;
+  let listing = 0;
+
+  async function visitFolder(path: string) {
+    const request = ++listing;
+    loadingFolder.set(true);
+    pickerMessage.set("");
+    try {
+      const result = await run("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
+      if (request !== listing) return;
+      if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot open this folder.");
+      const data = JSON.parse(result.stdout);
+      entries.set(data.entries);
+      directory.set(data.directory);
+      parentDirectory.set(data.parent);
+      prefix.set("");
+      page.set(0);
+    } catch (error) {
+      if (request === listing) pickerMessage.set(String((error as Error).message));
+    } finally {
+      if (request === listing) loadingFolder.set(false);
+    }
+  }
+
+  function openPicker() {
+    pickerOpen.set(true);
+    visitFolder(directory() || env.cwd || ".");
+  }
+  function togglePath() {
+    if (pickerOpen()) { pickerOpen.set(false); return; }
+    manualOpen.set(true);
+    openPicker();
+  }
+  function choosePath(path: string) {
+    pickSource(path);
+    pickerOpen.set(false);
+  }
+  function PathPicker() {
+    return <View class="gap-1 border-l border-border pl-2">
+      <Text class="text-secondary font-bold">Browse filesystem</Text>
+      <Text class="text-muted-foreground">{directory()}</Text>
+      <If when={pickerMessage()}><Text class="text-destructive">{pickerMessage()}</Text></If>
+      <If when={loadingFolder()}><Text>Opening folder…</Text></If>
+      <If when={directory() && !loadingFolder()}>
+        <View class="flex-row flex-wrap gap-2">
+          <Button disabled={directory() === parentDirectory()} onPress={() => visitFolder(parentDirectory())}><Text>↑ Parent folder</Text></Button>
+          <Button onPress={() => choosePath(directory())}><Text>Use this folder</Text></Button>
+        </View>
+        <Field label="Filter this folder" value={prefix} onChange={v => { prefix.set(v); page.set(0); }} placeholder="Part of a file or folder name" />
+        <Each of={matches().slice(page() * pageSize, (page() + 1) * pageSize)} key={entry => entry.name}>
+          {entry => <Button class="self-start px-1 focus:bg-accent" onPress={() => {
+            const path = directory().replace(/\/+$/, "") + "/" + entry().name;
+            if (entry().folder) visitFolder(path); else choosePath(path);
+          }}><Text>{entry().folder ? entry().name + "/" : entry().name}</Text></Button>}
+        </Each>
+        <If when={!matches().length}><Text class="text-muted-foreground">{prefix() ? "No matching names." : "No folders or supported sources here."}</Text></If>
+        <If when={matches().length > pageSize}><View class="flex-row gap-2">
+          <Button disabled={!page()} onPress={() => page.set(page() - 1)}><Text>Previous</Text></Button>
+          <Text>{`${page() + 1} / ${Math.ceil(matches().length / pageSize)}`}</Text>
+          <Button disabled={(page() + 1) * pageSize >= matches().length} onPress={() => page.set(page() + 1)}><Text>Next</Text></Button>
+        </View></If>
+      </If>
+      <Button onPress={() => pickerOpen.set(false)}><Text>Close browser</Text></Button>
+    </View>;
+  }
   const selectedFile = () => env.files.find(file => file.name === source());
   const heading = () => ({
     convert: "SOURCE FILE BROWSER", jobs: "COMPLETED TEXT-FABRIC DATASETS",
@@ -382,7 +457,7 @@ function App() {
     "shift+/": () => helpOpen.set(!helpOpen()),
     "v": () => { if (!busy() && screen() === "validate") validate(); },
     "/": () => { if (screen() === "convert") filterOpen.set(!filterOpen()); },
-    "o": () => { if (screen() === "convert") manualOpen.set(!manualOpen()); },
+    "o": () => { if (screen() === "convert") togglePath(); },
     "1": () => navigate("convert"), "2": () => navigate("queue"),
     "3": () => navigate("jobs"), "4": () => navigate("validate"), "t": toggleTheme,
     "c": () => { if (screen() === "convert") convert(); },
@@ -470,10 +545,13 @@ function App() {
                   <If when={!compact()}><Text class="text-muted-foreground">{`${(file().name.split(".").pop() || "").toUpperCase().padEnd(5)} ${formatSize(file().size).padStart(8)}  LOCAL`}</Text></If>
                 </Button>}
               </Each>
-              <Button accessibilityLabel="Open path" onPress={() => manualOpen.set(!manualOpen())} class="self-start">
+              <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start">
                 <Text class="text-muted-foreground">[o] Open path</Text>
               </Button>
-              <If when={manualOpen()}><Field label="Source file or folder" value={source} onChange={pickSource} placeholder="Path to an EPUB, TEI or PDF" /></If>
+              <If when={manualOpen()}><View class="gap-1">
+                <Field label="Source file or folder" value={source} onChange={pickSource} placeholder="Type or paste a path" />
+                <If when={pickerOpen()} else={<Button onPress={openPicker}><Text>Browse folders…</Text></Button>}><PathPicker /></If>
+              </View></If>
               <Button accessibilityLabel="Conversion options" onPress={() => optionsOpen.set(!optionsOpen())} class="self-start">
                 <Text class="text-muted-foreground">{optionsOpen() ? "▾ Conversion options" : "▸ Conversion options"}</Text>
               </Button>
