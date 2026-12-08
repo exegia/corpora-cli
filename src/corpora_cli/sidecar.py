@@ -63,7 +63,6 @@ class Job:
     process: subprocess.Popen[bytes]
     guard: threading.Lock = field(default_factory=threading.Lock)
     cancel_requested: bool = False
-    cancellation_escalation_started: bool = False
     finished: bool = False
 
 
@@ -513,20 +512,17 @@ class EpubJobManager:
         job = self.jobs.get(job_id)
         if job is None:
             return False
-        start_escalation = False
         with job.guard:
             if job.finished:
                 return False
+            if job.cancel_requested:
+                return True
             job.cancel_requested = True
             try:
                 os.killpg(job.process.pid, signal.SIGINT)
             except ProcessLookupError:
                 pass
-            if not job.cancellation_escalation_started:
-                job.cancellation_escalation_started = True
-                start_escalation = True
-        if start_escalation:
-            threading.Thread(target=self._escalate_cancellation, args=(job,), daemon=True).start()
+        threading.Thread(target=self._escalate_cancellation, args=(job,), daemon=True).start()
         return True
 
     def cancel_all(self) -> None:
