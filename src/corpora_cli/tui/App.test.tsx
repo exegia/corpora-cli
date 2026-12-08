@@ -205,3 +205,18 @@ test("Tab completes the highlighted path one component at a time", async () => {
   expect(app.texts()).toContain("Save to Books/Beta-tf");
   expect(app.texts()).not.toContain("↑↓ Select   Tab Complete   Esc Dismiss");
 });
+
+test("compact Import anchors a three-row prompt above the footer", async () => {
+  if (await openFaked()) return;
+  const app = await open("./App.tsx", { width: 776, height: 640 });
+  const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
+  type Cell = { symbol: string; bg: string };
+  const rows: Cell[][] = snapshot.rows;
+  const inputRow = rows.findIndex(row => row.map(cell => cell.symbol).join("").includes("Type a file or folder path"));
+  expect(inputRow > 30).toBe(true);
+  const background = rows[inputRow][10].bg;
+  expect(background === "reset").toBe(false);
+  for (const row of rows.slice(inputRow - 1, inputRow + 2)) {
+    expect(row.filter(cell => cell.bg === background).length > 85).toBe(true);
+  }
+});

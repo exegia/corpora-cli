@@ -47,7 +47,9 @@
         "destructive": "#FFB4AB",
         "ring": "#615FFF",
         "radius": 0,
-        "browser": "#385977"
+        "browser": "#385977",
+        "prompt": "#434657",
+        "completion": "#50afff"
       },
       "light": {
         "background": "#FFFFFF",
@@ -64,7 +66,9 @@
         "destructive": "#BA1A1A",
         "ring": "#432DD7",
         "radius": 0,
-        "browser": "#acceef"
+        "browser": "#acceef",
+        "prompt": "#c1dafa",
+        "completion": "#2371b3"
       }
     }
   }

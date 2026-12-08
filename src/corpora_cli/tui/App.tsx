@@ -588,22 +588,6 @@ function App() {
 
           <If when={screen() === "convert"}>
             <View class={compact() ? "gap-4" : "gap-5"}>
-              <If when={!pickerOpen()}><View class="gap-2">
-                  <Input accessibilityLabel="Source file or folder" value={source()} placeholder="Type a path…"
-                    onChange={({value}) => editPath(value)} onBlur={() => { dismissCompletion(); cachedDirectory = undefined; }}
-                    class="border border-border focus:border-primary bg-card px-3 py-2 text-foreground" />
-                  <If when={suggestions().length > 0}><View class="bg-muted px-2 py-1">
-                    <Each of={suggestions().slice(Math.floor(highlighted() / 5) * 5, Math.floor(highlighted() / 5) * 5 + 5)} key={entry => entry.name}>
-                      {entry => <Text classList={{"bg-primary text-primary-foreground": suggestions()[highlighted()]?.name === entry().name}}>
-                        {`${suggestions()[highlighted()]?.name === entry().name ? "› " : "  "}${entry().name}${entry().folder ? "/" : ""}`}
-                      </Text>}
-                    </Each>
-                    <Text class="text-muted-foreground">↑↓ Select   Tab Complete   Esc Dismiss</Text>
-                  </View></If>
-                <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start px-1">
-                  <Text class="text-secondary">Browse files…  [o]</Text>
-                </Button>
-              </View></If>
               <If when={pickerOpen()}><PathPicker /></If>
               <If when={!pickerOpen() && env.files.length > 0}><View class="gap-1">
                 <View class="flex-row items-center gap-2">
@@ -745,6 +729,33 @@ function App() {
           </If>
               </View>
             </Scroll>
+            <If when={screen() === "convert" && !pickerOpen()}>
+              <View class="px-3">
+                <If when={suggestions().length > 0}>
+                  <View>
+                    <Each of={suggestions().slice(Math.floor(highlighted() / 5) * 5, Math.floor(highlighted() / 5) * 5 + 5)} key={entry => entry.name}>
+                      {entry => <Text class={suggestions()[highlighted()]?.name === entry().name
+                        ? "bg-completion text-background px-2" : "text-muted-foreground px-2"}>
+                        {`${suggestions()[highlighted()]?.name === entry().name ? "› " : "  "}${entry().name}${entry().folder ? "/" : ""}`}
+                      </Text>}
+                    </Each>
+                  </View>
+                </If>
+                <Text class="bg-prompt">{" "}</Text>
+                <View class="bg-prompt flex-row items-center px-3 gap-2">
+                  <Text class="bg-prompt text-primary font-bold">❯</Text>
+                  <Input accessibilityLabel="Source file or folder" value={source()} placeholder="Type a file or folder path…"
+                    onChange={({value}) => editPath(value)} onBlur={() => { dismissCompletion(); cachedDirectory = undefined; }}
+                    class="flex-1 bg-prompt text-foreground" />
+                </View>
+                <Text class="bg-prompt">{" "}</Text>
+                <If when={suggestions().length > 0} else={
+                <Button accessibilityLabel="Open path" onPress={togglePath} class="self-start px-1">
+                  <Text class="text-secondary">Browse files…  [o]</Text>
+                </Button>
+                }><Text class="text-muted-foreground">↑↓ Select   Tab Complete   Esc Dismiss</Text></If>
+              </View>
+            </If>
             <If when={screen() === "convert" && !pickerOpen() && source().trim()}>
               <View class="border-t border-border px-2 py-1 gap-2 flex-row items-center flex-wrap">
                 <Text class="flex-1 text-muted-foreground">{`Save to ${destination()}`}</Text>
@@ -785,7 +796,7 @@ function App() {
         <If when={compact()} else={
           <View class="flex-1 flex-row gap-1"><MainPanel /><If when={screen() !== "convert" || (optionsOpen() && source())}><Inspector /></If></View>
         }>
-          <Scroll class="flex-1"><MainPanel /></Scroll>
+          <If when={screen() === "convert"} else={<Scroll class="flex-1"><MainPanel /></Scroll>}><MainPanel /></If>
         </If>
       </View>
 
