@@ -257,11 +257,25 @@ codes are as for `validate`.
 corpora tui
 ```
 
-Opens Convert, Validate and Browse screens in the terminal. The app is an
+Opens the Import, Queue, Completed and Validation panes. Press 1–4 to change panes outside text fields, or t to switch the terminal palette. The app is an
 [NSH](https://nsh.dev) app shipped inside this package; it runs the commands
 above and shows their results. NSH itself is separate: install it and put `nsh`
 on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
 so. Paths typed in the app are read against the directory it was started in.
+
+Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
+job in your account, start the TUI with your signed-in user's access token in
+`CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my account**.
+Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
+with the same source and output to retry. Open **Completed** after conversion, or enter a saved job ID there to check
+progress or save the full ZIP to a new filename. Downloads verify the size and
+SHA-256 before publishing the file. Local conversion also works offline.
+
+```bash
+corpora sidecar convert book.epub -o book-tf --save-job
+corpora sidecar job "$JOB_ID"
+corpora sidecar job "$JOB_ID" -o book.zip
+```
 
 ### Rex panes
 
@@ -281,8 +295,8 @@ corpora rex scripts                                    # where the Lua scripts l
 app through its own actions: a new tab is brought forward with
 `session.select`, and a failed command's tab is flagged with
 `client.tab.unread` (its pane is zoomed too). With no app attached, the server
-does the focusing instead. In the terminal app, tick **Run in a Rex pane** to run conversions and
-validation this way.
+does the focusing instead. In the terminal app, tick **Run in a Rex pane** to run TEI/PDF conversions and
+validation this way. EPUB progress appears directly in the Convert screen.
 
 The scripts are plain `rex do` scripts (`run.lua`, `workspace.lua`), and
 `actions.lua` adds command-palette actions (`corpora_workspace`,

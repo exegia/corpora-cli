@@ -43,6 +43,29 @@ def log(tmp_path, monkeypatch) -> Path:
 
 
 class TestTui:
+    def test_file_browser_lists_supported_regular_sources(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "Read.EPUB").write_bytes(b"123")
+        (tmp_path / "private.txt").touch()
+        (tmp_path / "folder.xml").mkdir()
+        assert json.loads(workspace.tui_environment()["CORPORA_TUI_SOURCES"]) == [
+            {"name": "Read.EPUB", "size": 3}
+        ]
+
+    def test_picker_lists_nested_sources_and_folders(self, tmp_path, capsys):
+        folder = tmp_path / "My Books"
+        folder.mkdir()
+        (folder / "Volumes").mkdir()
+        (folder / "a.EPUB").touch()
+        (folder / "notes.txt").touch()
+        assert cli.main(["tui-list-sources", "--", str(folder)]) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "directory": str(folder.resolve()),
+            "parent": str(tmp_path.resolve()),
+            "entries": [{"name": "Volumes", "folder": True}, {"name": "a.EPUB", "folder": False}],
+        }
+        assert cli.main(["tui-list-sources", "--", str(folder / "missing")]) == 2
+
     def test_runs_the_staged_app_on_the_terminal_target(self, log, tmp_path, monkeypatch):
         monkeypatch.setenv("CORPORA_NSH_BIN", str(_tool(tmp_path / "nsh")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))

@@ -129,3 +129,8 @@ export function recordLines(record: unknown): string[] {
     return `${name}: ${shown}`;
   });
 }
+
+export function sidecarError(error: { code?: string; message?: string; staging_path?: string }): string {
+  const detail = [error.code, error.message].filter(Boolean).join(": ");
+  return error.staging_path ? `${detail} Inspect staging directory: ${error.staging_path}` : detail;
+}

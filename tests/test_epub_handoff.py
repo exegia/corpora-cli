@@ -74,3 +74,37 @@ def test_cleanup_incomplete_survives_retry(tmp_path, monkeypatch):
     receipt = json.loads((tmp_path / ".bundle.handoff/receipt.json").read_text())
     assert receipt["cleanup"] == {"code": "cleanup_incomplete", "staging_path": staging}
     assert remote == {"status": "failed"}
+
+
+def test_failed_download_never_publishes_partial_zip(tmp_path, monkeypatch):
+    import io
+    from uuid import uuid4
+
+    from corpora_cli import epub_handoff as relay
+
+    monkeypatch.setenv("CORPORA_USER_TOKEN", "owner")
+
+    def ticket(method, url, *, token):
+        assert method == "GET" and token == "owner" and url.endswith("/bundle")
+        return {"size": 3, "sha256": "incorrect", "download_url": "https://store.example/a?sig=x"}
+
+    class Connection:
+        def __init__(self, hostname, port, timeout):
+            assert hostname == "store.example"
+
+        def request(self, method, path):
+            assert (method, path) == ("GET", "/a?sig=x")
+
+        def getresponse(self):
+            response = io.BytesIO(b"ZIP")
+            response.status = 200
+            return response
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(relay, "request", ticket)
+    monkeypatch.setattr(relay.http.client, "HTTPSConnection", Connection)
+    with pytest.raises(HandoffError, match="integrity"):
+        relay.read_owner_job(uuid4(), "https://api.example", tmp_path / "book.zip")
+    assert list(tmp_path.iterdir()) == []

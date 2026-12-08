@@ -89,11 +89,46 @@ def tui_argv(app_dir: Path) -> list[str]:
     return [str(nsh), "run", str(app_dir / "App.tsx"), "--target", "tui"]
 
 
+SOURCE_SUFFIXES = {".epub", ".xml", ".tei", ".pdf"}
+
+
+def browse_sources(directory: Path) -> dict:
+    """List one directory for the terminal picker without traversing its children."""
+    directory = directory.resolve(strict=True)
+    entries = []
+    with os.scandir(directory) as children:
+        for child in children:
+            try:
+                folder = child.is_dir()
+                if folder or (
+                    Path(child.name).suffix.lower() in SOURCE_SUFFIXES and child.is_file()
+                ):
+                    entries.append({"name": child.name, "folder": folder})
+            except OSError:
+                continue
+    entries.sort(key=lambda entry: (not entry["folder"], entry["name"].casefold(), entry["name"]))
+    return {"directory": str(directory), "parent": str(directory.parent), "entries": entries}
+
+
 def tui_environment() -> dict[str, str]:
     """The app's environment: this `corpora` first on PATH, and where it was started."""
     env = dict(os.environ)
     env["PATH"] = f"{corpora_command().parent}{os.pathsep}{env.get('PATH', '')}"
+    env["CORPORA_TUI_VERSION"] = _version()
     env["CORPORA_TUI_CWD"] = str(Path.cwd())
+    # Only the launch directory's supported sources are offered as shortcuts.
+    # Paths outside this list remain available through the manual source field.
+    sources = []
+    try:
+        with os.scandir() as entries:
+            for entry in entries:
+                if Path(entry.name).suffix.lower() in SOURCE_SUFFIXES and entry.is_file():
+                    sources.append({"name": entry.name, "size": entry.stat().st_size})
+                    if len(sources) == 100:
+                        break
+    except OSError:
+        pass
+    env["CORPORA_TUI_SOURCES"] = json.dumps(sorted(sources, key=lambda item: item["name"]))
     return env
 
 
