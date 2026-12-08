@@ -58,24 +58,22 @@ def _read_command(command: list[str], *, output_limit: int) -> tuple[int, bytes]
             captured.extend(chunk)
         return process.wait(), bytes(captured)
     except KeyboardInterrupt:
-        # The sidecar signals this worker and all descendants as one process
-        # group. Each Python converter layer waits for its own child here.
-        process.wait()
+        _stop_command(process, interrupted=True)
         raise
     finally:
         if not process.stdout.closed:
             process.stdout.close()
 
 
-def _stop_command(process: subprocess.Popen[bytes]) -> None:
-    try:
+def _stop_command(process: subprocess.Popen[bytes], *, interrupted: bool = False) -> None:
+    # On cancellation the sidecar has already sent SIGINT to the whole group.
+    # Reap our child before the supervisor's five-second worker grace expires.
+    if not interrupted:
         process.send_signal(signal.SIGINT)
-    except ProcessLookupError:
-        pass
     if process.stdout is not None:
         process.stdout.close()
     try:
-        process.wait(timeout=5)
+        process.wait(timeout=0.5 if interrupted else 5)
         return
     except subprocess.TimeoutExpired:
         pass
@@ -372,7 +370,7 @@ def _run_checker(checker: Path, source: Path, max_slots: int) -> int:
         _JsonReader(process.stdout).report()
         return process.wait()
     except KeyboardInterrupt:
-        process.wait()
+        _stop_command(process, interrupted=True)
         raise
     except WorkerFailureError:
         _stop_command(process)
@@ -444,6 +442,9 @@ def run(
 
 
 def main() -> int:
+    # A noninteractive parent can pass down SIG_IGN. This worker handles SIGINT
+    # as a protocol cancellation regardless of the launching shell.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
