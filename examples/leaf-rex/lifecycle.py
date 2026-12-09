@@ -117,7 +117,7 @@ class Comparison:
         """Reconcile a create whose reply or subsequent local write was interrupted."""
         pending = self.state.get("pending")
         if not pending:
-            return []
+            return
         skipped = []
         receipt = pending.get("receipt")
         roles = pending["roles"]
@@ -141,6 +141,8 @@ class Comparison:
                     if role in candidates:
                         raise ValueError("ambiguous pending pane ownership")
                     candidates[role] = (block["window_id"], identity(block_id, ready))
+        if skipped:
+            raise ValueError(f"incomplete pane recovery; retry after startup: {', '.join(skipped)}")
         if candidates:
             windows = {value[0] for value in candidates.values()}
             if len(windows) != 1:
@@ -151,7 +153,6 @@ class Comparison:
         if candidates or receipt:
             del self.state["pending"]
             save(self.directory, self.state)
-        return skipped
 
     def open(self, commands):
         self.recover()
@@ -253,7 +254,8 @@ class Comparison:
         }
 
     def close(self, roles=None):
-        preserved = self.recover()
+        self.recover()
+        preserved = []
         closed = []
         for role, record in list(self.state["panes"].items()):
             if roles is not None and role not in roles:

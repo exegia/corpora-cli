@@ -90,3 +90,41 @@ def test_created_block_waits_for_login_shell_to_exec(tmp_path, monkeypatch, life
     observations = iter([{"cwd": cwd, "path": "/bin/zsh", "pid": 41}, reader])
     monkeypatch.setattr(workspace, "child", lambda _: next(observations))
     assert workspace.started_child("left", pending, "reader") == reader
+
+
+@pytest.mark.parametrize("operation", ["open", "close"])
+def test_partial_startup_keeps_receipt_until_retry(tmp_path, monkeypatch, lifecycle, operation):
+    pending = {
+        "roles": ["reader", "preview"],
+        "token": "run",
+        "programs": {"reader": ["path", "/leaf"], "preview": ["script", "/preview.py"]},
+        "receipt": {"window": "window", "ids": {"reader": "left", "preview": "right"}},
+    }
+    state = {"panes": {}, "window": "window", "pending": pending}
+    lifecycle.save(tmp_path, state)
+    workspace = lifecycle.Comparison([], "s", "host", tmp_path, state)
+    inventory = dict.fromkeys(["left", "right", "unrelated"], {"window_id": "window"})
+    children = {
+        "left": {"path": "/leaf", "pid": 1, "cwd": str(tmp_path / "run/reader")},
+        "right": {"path": "/bin/zsh", "pid": 2, "cwd": str(tmp_path / "run/preview")},
+    }
+    calls = []
+    monkeypatch.setattr(workspace, "inventory", lambda: inventory)
+    monkeypatch.setattr(workspace, "child", children.__getitem__)
+    monkeypatch.setattr(workspace, "call", lambda method, **args: calls.append((method, args)))
+    with monkeypatch.context() as clock:
+        clock.setattr(lifecycle.time, "monotonic", iter([0, 0, 6]).__next__)
+        with pytest.raises(ValueError, match="incomplete pane recovery.*right"):
+            if operation == "open":
+                workspace.open({})
+            else:
+                workspace.close()
+    assert json.loads((tmp_path / "state.json").read_text())["pending"] == pending
+    assert calls == []
+    children["right"].update(script="/preview.py")
+    assert workspace.open({})["created"] == []
+    assert workspace.close() == {"closed": ["left", "right"], "skipped": []}
+    assert [args["block_id"] for method, args in calls if method == "block.close"] == [
+        "left",
+        "right",
+    ]
