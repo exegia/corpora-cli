@@ -181,8 +181,8 @@ pr-guard: ## Validate a PR's base, branch name and title (env: BASE, HEAD, TITLE
 	    || { echo "::error::next only accepts PRs from dev (got '$$HEAD')"; exit 1; }; \
 	  ;; \
 	*/*) \
-	  echo "$$BASE" | grep -Eq '^($(TYPES))/[a-z0-9][a-z0-9._-]*$$' \
-	    || { echo "::error::stack base must be <type>/<slug> — one of $(TYPES) (got '$$BASE')"; exit 1; }; \
+	  echo "$$BASE" | grep -Eq '^($(TYPES)|ai)/[a-z0-9][a-z0-9._-]*$$' \
+	    || { echo "::error::stack base must be <type>/<slug> — one of $(TYPES)|ai (got '$$BASE')"; exit 1; }; \
 	  echo "$$HEAD" | grep -Eq '^($(TYPES))/[a-z0-9][a-z0-9._-]*$$' \
 	    || { echo "::error::branch must be <type>/<slug> — one of $(TYPES) (got '$$HEAD')"; exit 1; }; \
 	  printf '%s' "$${TITLE-}" | grep -Eq '^($(TYPES))(\([a-z0-9._/-]+\))?!?: .+' \
