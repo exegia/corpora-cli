@@ -1,9 +1,11 @@
 """Tests for the ``corpora`` terminal CLI (`corpora_cli.cli`).
 
 Request validation, format inference and exit codes, exercised through
-`main()` with argv lists, never a subprocess. The conversion paths are in
-`tests/test_convert.py`; validation and the Context-Fabric read views are in
-`tests/test_core_archive.py`. Both use stand-in corpora-core commands.
+`main()` with argv lists, never a subprocess. Each subpackage keeps its own
+tests beside it: the conversion paths are in `conversion/tests/test_convert.py`
+and the TEI coverage report in `validation/tests/test_tei.py`. Validation and
+the Context-Fabric read views are in `test_core_archive.py` here. Those use
+stand-in corpora-core commands.
 """
 
 import sys
@@ -151,21 +153,3 @@ class TestBareInvocation:
         # bad usage.
         assert cli.main([]) == 2
         assert "convert" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("passed", [True, False])
-def test_tei_report_json_and_exit_code(tmp_path, monkeypatch, capsys, passed):
-    import json
-
-    output = tmp_path / "coverage"
-
-    def worker(operation, source, directory, extra):
-        assert (operation, source, directory, extra) == ("validate-tei", tmp_path, output, [])
-        directory.mkdir()
-        (directory / "verdict.json").write_text(json.dumps({"passed": passed}))
-        return int(not passed)
-
-    monkeypatch.setattr(cli.reports, "generate", worker)
-    args = ["validate", str(tmp_path), "--tei-report", str(output), "--json"]
-    assert cli.main(args) == int(not passed)
-    assert json.loads(capsys.readouterr().out) == {"passed": passed}

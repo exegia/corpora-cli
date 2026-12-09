@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from corpora_cli.cli import main
-from test_sidecar import CHECKER, CONVERTER
+from corpora_cli.conversion.tests.fakes import CHECKER, CONVERTER
 
 # A core TEI/PDF command: `TOOL SOURCE --output DIR [options]`. It prints a
 # JSON summary on stdout, as the real ones do, which must never reach the
