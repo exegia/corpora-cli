@@ -1,24 +1,6 @@
 // Zed tasks for this repository: run them with `task: spawn` (alt-shift-t).
-// The terminal app tasks wrap the Makefile's tui targets and need `bun` on PATH.
+// The terminal app tasks wrap the Makefile's tui targets and need `cargo` on PATH.
 [
-  {
-    "label": "TUI: dev (hot reload)",
-    "command": "make tui-dev",
-    "cwd": "$ZED_WORKTREE_ROOT",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false,
-    "reveal": "always",
-    "tags": ["tui"]
-  },
-  {
-    "label": "TUI: dev, paths from this file's folder",
-    "command": "make tui-dev TUI_CWD=\"$ZED_DIRNAME\"",
-    "cwd": "$ZED_WORKTREE_ROOT",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false,
-    "reveal": "always",
-    "tags": ["tui"]
-  },
   {
     "label": "TUI: run as installed (corpora tui)",
     "command": "make tui",
@@ -29,15 +11,7 @@
     "tags": ["tui"]
   },
   {
-    "label": "TUI: check",
-    "command": "make tui-check",
-    "cwd": "$ZED_WORKTREE_ROOT",
-    "allow_concurrent_runs": false,
-    "reveal": "no_focus",
-    "tags": ["tui", "check"]
-  },
-  {
-    "label": "TUI: check and test",
+    "label": "TUI: test",
     "command": "make tui-test",
     "cwd": "$ZED_WORKTREE_ROOT",
     "allow_concurrent_runs": false,

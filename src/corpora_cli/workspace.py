@@ -1,12 +1,11 @@
-"""Launch the Ratatui POC, OpenTUI baseline, and optional Rex panes.
+"""Launch the Ratatui terminal app and optional Rex panes.
 
-The Python package carries renderer sources. Cargo builds the native renderer
-on first use; Bun runs the OpenTUI baseline. Rex is discovered separately.
+The Python package carries the app's Rust sources (`tui`). Cargo builds them on
+first use. Rex is discovered separately.
 """
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
@@ -14,7 +13,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 from importlib import metadata
 from pathlib import Path
 
@@ -56,59 +54,12 @@ def _version() -> str:
 
 
 def tui_workdir() -> Path:
-    """Writable cache for the staged OpenTUI app and its native dependencies."""
+    """Writable cache for the terminal app's built executable."""
     base = os.environ.get("CORPORA_TUI_DIR")
     if base:
         return Path(base).expanduser()
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     return cache / "corpora" / f"tui-{_version()}"
-
-
-def stage_tui(bun: Path) -> Path:
-    """Install a complete app atomically; concurrent launches can share the winner."""
-    sources = [
-        TUI_SOURCE / name
-        for name in (
-            "App.tsx",
-            "main.tsx",
-            "package.json",
-            "bun.lock",
-            "bunfig.toml",
-            "tsconfig.json",
-        )
-    ]
-    sources.extend((TUI_SOURCE / "src").rglob("*"))
-    files = {
-        path.relative_to(TUI_SOURCE): path.read_bytes()
-        for path in sources
-        if path.is_file() and ".test." not in path.name
-    }
-    digest = hashlib.sha256(f"{sys.platform}-{platform.machine()}".encode())
-    for name, data in sorted(files.items()):
-        digest.update(os.fsencode(name) + b"\0" + hashlib.sha256(data).digest())
-    base = tui_workdir().resolve()
-    target = base / digest.hexdigest()[:24]
-    if target.is_dir():
-        return target
-    base.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=base) as staging:
-        app = Path(staging) / "app"
-        for name, data in files.items():
-            destination = app / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(data)
-        subprocess.run(
-            [str(bun), "install", "--frozen-lockfile", "--production"],
-            cwd=app,
-            stdout=sys.stderr,
-            check=True,
-        )
-        try:
-            app.rename(target)
-        except OSError as exc:
-            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not target.is_dir():
-                raise
-    return target
 
 
 def browse_sources(directory: Path, *, corpora: bool = False) -> dict:
@@ -150,15 +101,19 @@ def tui_environment() -> dict[str, str]:
     return env
 
 
-def run_ratatui() -> int:
-    """Build the locked Rust POC once per source revision, or run an explicit binary."""
+def run_tui() -> int:
+    """Run the terminal app in this terminal and return its exit status.
+
+    The locked Rust crate is built once per source revision, unless
+    ``CORPORA_RATATUI_BIN`` names an executable to run instead.
+    """
     env = tui_environment()
     if os.environ.get("CORPORA_RATATUI_BIN"):
         binary = find_executable("CORPORA_RATATUI_BIN", "corpora-ratatui")
         if binary is None:
             raise ToolMissingError("CORPORA_RATATUI_BIN must point to an executable.")
     else:
-        crate = PACKAGE_DIR / "ratatui"
+        crate = TUI_SOURCE
         digest = hashlib.sha256(f"{sys.platform}-{platform.machine()}".encode())
         for path in sorted(
             [
@@ -174,7 +129,7 @@ def run_ratatui() -> int:
             cargo = shutil.which("cargo")
             if not cargo:
                 raise ToolMissingError(
-                    "the Ratatui POC needs Cargo for its first build, or set CORPORA_RATATUI_BIN."
+                    "the terminal app needs Cargo for its first build, or set CORPORA_RATATUI_BIN."
                 )
             result = subprocess.run(
                 [
@@ -196,23 +151,6 @@ def run_ratatui() -> int:
             if result.returncode:
                 return result.returncode
     return subprocess.call([str(binary)], env=env)
-
-
-def run_tui(renderer: str = "ratatui") -> int:
-    """Run the terminal app in this terminal and return its exit status."""
-    if renderer == "ratatui":
-        return run_ratatui()
-    bun = find_executable("CORPORA_BUN_BIN", "bun")
-    if bun is None:
-        raise ToolMissingError(
-            "the OpenTUI terminal app needs Bun (https://bun.sh): install `bun` on PATH "
-            "or set CORPORA_BUN_BIN."
-        )
-    try:
-        app = stage_tui(bun)
-    except subprocess.CalledProcessError as exc:
-        return exc.returncode
-    return subprocess.call([str(bun), "run", "start"], cwd=app, env=tui_environment())
 
 
 def _rex() -> Path:

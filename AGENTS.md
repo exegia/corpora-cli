@@ -6,8 +6,8 @@ distributes it. The CLI is a command-line and terminal-UI layer over
 sidecar job protocol), and `validate` and `show` run its `corpus-validate`
 package. There is no `corpora-py` dependency; do not reintroduce one. The
 `corpora-core` executables remain separate and optional; do not imply that this
-package or the Homebrew formula bundles them. The same holds for Bun
-(`corpora tui`, OpenTUI app in `src/corpora_cli/tui`) and Rex (`corpora rex`, Lua
+package or the Homebrew formula bundles them. The same holds for Cargo
+(`corpora tui`, Ratatui app in `src/corpora_cli/tui`) and Rex (`corpora rex`, Lua
 scripts in `src/corpora_cli/rex`): both are optional and discovered on `PATH`.
 
 The CLI owns local execution. Run CPU- or GPU-intensive conversion and validation
@@ -23,8 +23,9 @@ from planned integrations.
 - Preserve the Homebrew formula and released installation path while migrating
   the CLI. Change release automation and its documentation together.
 - Do not commit credentials, local environments, source corpora, or private data.
-- After changing the terminal app, run `make tui-test` to type-check the OpenTUI
-  sources and run the Bun tests.
+- After changing the terminal app, run `make tui-test` to run the Ratatui crate's
+  Cargo tests.
+- Tests live beside the code they cover, in each package's `tests` directory.
 - Verify changes with focused tests, `uv run ruff check`, and
   `uv run ruff format --check`; use the full `make ci` when its Homebrew and
   network prerequisites are available. Report any checks that could not run.

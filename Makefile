@@ -7,7 +7,7 @@ FORMULA  := $(TAP)/cli
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tap style audit install test pytest install-script ci tui tui-dev tui-check tui-test docs
+.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -46,24 +46,12 @@ ci: style audit install test pytest ## Everything the PR check job runs
 
 # ── Terminal app ──────────────────────────────────────────────────────────────
 TUI_APP := src/corpora_cli/tui
-TUI_CWD ?= $(CURDIR)
 
-tui: ## Run the default Ratatui entry point on this POC branch
+tui: ## Run the Ratatui terminal app from this checkout
 	uv run corpora tui
 
-.PHONY: tui-deps
-tui-deps:
-	cd $(TUI_APP) && bun install --frozen-lockfile
-
-tui-dev: tui-deps ## Run OpenTUI from source with hot reload (TUI_CWD=)
-	cd $(TUI_APP) && CORPORA_TUI_CWD="$(TUI_CWD)" uv run bun run dev
-
-tui-check: tui-deps ## Type-check the terminal app
-	cd $(TUI_APP) && bun run check
-
-tui-test: tui-check ## Test the OpenTUI baseline and Ratatui port
-	cd $(TUI_APP) && bun run test
-	cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml
+tui-test: ## Test the Ratatui terminal app
+	cargo test --locked --manifest-path $(TUI_APP)/Cargo.toml
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they

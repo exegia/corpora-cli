@@ -17,7 +17,7 @@ The command surface is a Typer app rendered through Rich — panelled help
 with the accent palette, verdict panels for validation, tables and a section
 tree for corpus exploration (see `corpora_cli.ui`) — and stays line-oriented
 and scriptable: plain subcommands, with ``--json`` on ``validate`` and
-``show``. ``corpora tui`` opens the interactive terminal app, an OpenTUI app
+``show``. ``corpora tui`` opens the interactive terminal app, a Ratatui app
 (`corpora_cli/tui`) that drives these same commands.
 
 Usage::
@@ -817,7 +817,7 @@ class PaneWhere(StrEnum):
 
 @contextlib.contextmanager
 def _optional_tool():
-    """A missing optional tool (Bun, Rex) is a request that cannot run: exit 2."""
+    """A missing optional tool (Cargo, Rex) is a request that cannot run: exit 2."""
     try:
         yield
     except workspace.ToolMissingError as exc:
@@ -875,23 +875,14 @@ def tui_list_sources(directory: Path, corpora: bool = False) -> None:
     typer.echo(json.dumps(result))
 
 
-class TuiRenderer(StrEnum):
-    RATATUI = "ratatui"
-    OPENTUI = "opentui"
-
-
 @app.command()
-def tui(
-    renderer: Annotated[
-        TuiRenderer, typer.Option(help="Terminal renderer.", envvar="CORPORA_TUI_RENDERER")
-    ] = TuiRenderer.RATATUI,
-) -> None:
+def tui() -> None:
     """Open the terminal app: convert, validate and browse corpora interactively.
 
-    Ratatui uses Cargo for its first build. The OpenTUI baseline uses Bun.
+    The first launch builds the app with Cargo.
     """
     with _optional_tool():
-        raise typer.Exit(workspace.run_tui(renderer))
+        raise typer.Exit(workspace.run_tui())
 
 
 @rex_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})

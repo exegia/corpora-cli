@@ -1,6 +1,6 @@
-"""`corpora tui` and `corpora rex`: launching the OpenTUI app and Rex scripts.
+"""`corpora tui` and `corpora rex`: launching the Ratatui app and Rex scripts.
 
-Bun and Rex are stand-in scripts that record how they were called, so the
+The app and Rex are stand-in scripts that record how they were called, so the
 tests pin the launch contract (arguments, environment, exit codes) without
 either tool installed.
 """
@@ -44,7 +44,7 @@ def log(tmp_path, monkeypatch) -> Path:
 
 
 class TestTui:
-    def test_default_rust_renderer_uses_same_cli(self, log, tmp_path, monkeypatch):
+    def test_the_app_is_started_with_this_cli_first_on_path(self, log, tmp_path, monkeypatch):
         monkeypatch.setenv("CORPORA_RATATUI_BIN", str(_tool(tmp_path / "corpora-ratatui")))
         monkeypatch.chdir(tmp_path)
         assert cli.main(["tui"]) == 0
@@ -82,51 +82,40 @@ class TestTui:
         assert [entry["name"] for entry in entries] == ["Volumes", "book.corpus", "edition.ZIP"]
         assert cli.main(["tui-list-sources", "--", str(folder / "missing")]) == 2
 
-    def test_runs_the_staged_app_on_the_terminal_target(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
-        monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
-        monkeypatch.chdir(tmp_path)
-
-        assert cli.main(["tui", "--renderer", "opentui"]) == 0
-
-        recorded = _log(log)
-        app = Path(recorded["cwd"])
-        assert app.parent == (tmp_path / "app").resolve()
-        assert recorded["argv"].split("\t")[1:] == ["run", "start"]
-        assert (app / "App.tsx").is_file()
-        assert (app / "src" / "theme.json").is_file()
-        assert (app / "bun.lock").is_file()
-        assert (app / "src" / "commands.ts").is_file()
-        assert not (app / "node_modules").exists()  # developer dependencies weren't copied
-        assert cli.main(["tui", "--renderer", "opentui"]) == 0
-        assert log.read_text().count("argv:\tinstall\t--frozen-lockfile") == 1
-        # It is told where it was started, and finds this corpora first.
-        assert Path(recorded["cwd_env"]).resolve() == tmp_path.resolve()
-        assert recorded["path_head"] == str(workspace.corpora_command().parent)
-
     def test_the_apps_exit_status_is_the_commands(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
-        monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
-        assert cli.main(["tui", "--renderer", "opentui"]) == 0
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(_tool(tmp_path / "corpora-ratatui")))
         monkeypatch.setenv("FAKE_TOOL_EXIT", "3")
 
-        assert cli.main(["tui", "--renderer", "opentui"]) == 3
+        assert cli.main(["tui"]) == 3
 
-    def test_without_bun_it_exits_2_and_says_what_to_install(self, log, monkeypatch, capsys):
-        monkeypatch.setenv("CORPORA_BUN_BIN", "/nonexistent/bun")
+    def test_a_configured_binary_that_cannot_run_exits_2(self, log, monkeypatch, capsys):
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", "/nonexistent/corpora-ratatui")
 
-        assert cli.main(["tui", "--renderer", "opentui"]) == 2
+        assert cli.main(["tui"]) == 2
 
-        assert "bun.sh" in capsys.readouterr().err
+        assert "CORPORA_RATATUI_BIN" in capsys.readouterr().err
 
-    def test_failed_install_can_be_retried(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
-        monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
-        monkeypatch.setenv("FAKE_TOOL_EXIT", "1")
-        assert cli.main(["tui", "--renderer", "opentui"]) == 1
-        assert list((tmp_path / "app").iterdir()) == []
-        monkeypatch.delenv("FAKE_TOOL_EXIT")
-        assert cli.main(["tui", "--renderer", "opentui"]) == 0
+    def test_without_cargo_it_exits_2_and_says_what_to_install(
+        self, log, tmp_path, monkeypatch, capsys
+    ):
+        monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "cache"))
+        monkeypatch.setenv("PATH", str(tmp_path))
+
+        assert cli.main(["tui"]) == 2
+
+        assert "Cargo" in capsys.readouterr().err
+
+    def test_the_renderer_option_is_gone_with_opentui(self, log, capsys):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main(["tui", "--renderer", "opentui"])
+
+        assert excinfo.value.code == 2
+        assert "No such option: --renderer" in capsys.readouterr().err
+
+    def test_the_crate_the_launcher_builds_ships_in_the_package(self):
+        assert (workspace.TUI_SOURCE / "Cargo.toml").is_file()
+        assert (workspace.TUI_SOURCE / "Cargo.lock").is_file()
+        assert (workspace.TUI_SOURCE / "src" / "main.rs").is_file()
 
 
 class TestRex:

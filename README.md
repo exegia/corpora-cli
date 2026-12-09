@@ -251,14 +251,13 @@ codes are as for `validate`.
 corpora tui
 ```
 
-On this proof-of-concept branch, `corpora tui` opens **Ratatui**. The first launch
-builds the locked Rust executable with Cargo and caches it. To try the same
-workflow in **OpenTUI**, run `corpora tui --renderer opentui` with Bun installed.
-Rex workspaces inherit `CORPORA_TUI_RENDERER=ratatui` or `opentui`. Both use the
-same Corpora commands, local history and Core installation.
-[Renderer comparison and controls](src/corpora_cli/ratatui/README.md).
+`corpora tui` opens the **Ratatui** terminal app. The first launch builds the
+locked Rust executable with Cargo and caches it; set `CORPORA_RATATUI_BIN` to an
+existing binary to skip that build. The app runs the same `corpora` commands as
+the shell, with the same local history and Core installation.
+[Controls and measurements](src/corpora_cli/tui/README.md).
 
-The OpenTUI baseline opens with **Import**, **Queue**, and **Completed** tabs below the header. Use ←/→ on the tab bar and Enter to open a tab, or press 1–3 outside a text field. In the main panel, ← focuses the current tab’s list when available. Use ↑/↓ to move through the list and → to return to the content. Press t to switch the terminal palette. The app uses [OpenTUI](https://opentui.com/) and runs the same `corpora` commands as the shell. Install [Bun](https://bun.sh/) on `PATH` or set `CORPORA_BUN_BIN` to its executable. On first launch, Bun installs the locked renderer dependencies into the user's cache. Paths typed in the app are read against the directory it was started in.
+The app opens with **Import**, **Queue**, and **Completed** tabs below the header. Press 1–3 outside a text field to switch tabs, and t to switch the terminal palette. Paths typed in the app are read against the directory it was started in.
 
 Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
 job in your account, start the TUI with your signed-in user's access token in

@@ -1,21 +1,17 @@
-# Ratatui renderer comparison
-
-Run these from the same directory to compare the two terminal applications:
+# Ratatui terminal app
 
 ```sh
-corpora tui --renderer ratatui
-corpora tui --renderer opentui
+corpora tui
 ```
 
-On this branch, Ratatui is the default. The first Rust launch builds the locked
-crate with Cargo in the user cache. Set `CORPORA_RATATUI_BIN` to an existing
-release binary to skip that build. OpenTUI requires Bun. A Rex workspace
-uses the same launcher and accepts `CORPORA_TUI_RENDERER=opentui` for comparison.
+The first launch builds the locked crate with Cargo in the user cache. Set
+`CORPORA_RATATUI_BIN` to an existing release binary to skip that build. A Rex
+workspace uses the same launcher.
 
-Both renderers invoke the shared CLI for source listing, conversion,
-history, validation, saved jobs and dataset browsing. Core supplies the
-conversion and dataset operations. The Rust application uses Ratatui widgets
-and Crossterm keyboard, mouse and paste events.
+The app invokes the shared CLI for source listing, conversion, history,
+validation, saved jobs and dataset browsing. Core supplies the conversion and
+dataset operations. The app uses Ratatui widgets and Crossterm keyboard, mouse
+and paste events.
 
 | Where | Controls |
 | --- | --- |
@@ -26,6 +22,9 @@ and Crossterm keyboard, mouse and paste events.
 | Dataset | Arrows browse the tree. Enter expands a node. r shows reading text, h shows XHTML, f shows features. On macOS with Swift installed, w opens the selected EPUB document in a WebKit window. Drag across text to see the owning Core element IDs in the preview and highlight their visible tree rows. Right on a leaf focuses its preview; Left returns to the same node. Tab also switches panes. Escape returns to Completed. |
 
 ## Local measurements
+
+These figures compare Ratatui with the OpenTUI app it replaced, which has since
+been removed from this repository; they are kept as the record of that choice.
 
 Median of seven warm launches per renderer on an Apple M4 Max running macOS
 27.3. Both used the Python launcher, the same 128×40 pseudoterminal, the same
@@ -49,7 +48,7 @@ the two layouts emit different amounts of text. RSS sums per-process readings
 and can count shared pages more than once. The comparison measures these two
 applications; it does not isolate the rendering libraries.
 
-To reproduce after launching each renderer once, use absolute paths to the CLI
+To measure the app after launching it once, use absolute paths to the CLI
 and a local EPUB export. The benchmark creates a temporary history database.
 Its optional `--bundle` argument enables the real dataset-opening test.
 
@@ -58,10 +57,10 @@ uv run --no-project --with pyte python benchmarks/tui_response.py \
   /absolute/path/to/corpora /path/to/workspace --bundle /path/to/book-tf --runs 7
 ```
 
-Run `make tui-test` for both suites. The Rust browser's live Core checks run
+Run `make tui-test` for the crate's tests. The browser's live Core checks run
 with the checkout CLI on PATH, the Core environment configured, and
 `CORPORA_TEST_BIBLE_BUNDLE` set to the test book's bundle directory:
 
 ```sh
-cargo test --locked --manifest-path src/corpora_cli/ratatui/Cargo.toml -- --ignored
+cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml -- --ignored
 ```

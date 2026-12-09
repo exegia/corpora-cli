@@ -35,9 +35,7 @@ pattern = "^(?P<version>\\d+\\.\\d+\\.\\d+)"
 packages = ["src/corpora_cli"]
 exclude = [
     "src/corpora_cli/tui/target",
-    "src/corpora_cli/tui/node_modules",
     "src/corpora_cli/tui/.*",
-    "src/corpora_cli/tui/**/*.test.ts*",
     # Each package keeps its tests beside it; they are not part of the wheel.
     "src/corpora_cli/**/tests",
 ]
@@ -53,7 +51,7 @@ dev = [
 # Tests live beside the code they cover, in each package's `tests` directory.
 testpaths = ["src/corpora_cli"]
 # `target` is the Ratatui crate's Cargo build tree.
-norecursedirs = [".*", "target", "node_modules"]
+norecursedirs = [".*", "target"]
 
 [tool.ruff]
 line-length = 100
