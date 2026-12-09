@@ -98,7 +98,8 @@ enum Event {
     Listing(usize, PathBuf, Result<Vec<Entry>, String>),
     Activity(String),
     Phase(String),
-    Finished(Request, String, String),
+    Finished(Request, Value, String),
+    RetryRejected(String),
 }
 
 fn list_entries(directory: &Path) -> Result<Vec<Entry>, String> {
@@ -146,6 +147,25 @@ impl Cancellation {
                 .output();
         }
     }
+}
+
+fn sidecar_error(event: &Value, diagnostic: &str, prior: &str) -> Option<String> {
+    let err = event
+        .get("error")
+        .filter(|value| value.is_object())
+        .or_else(|| (event["type"] == "error").then_some(event))?;
+    if !prior.is_empty() && err["code"] != "cleanup_incomplete" {
+        return None;
+    }
+    let mut reason = if err["code"] == "invalid_epub" && !diagnostic.is_empty() {
+        diagnostic.to_owned()
+    } else {
+        format!("{}: {}", string(err, "code"), string(err, "message"))
+    };
+    if let Some(path) = err["staging_path"].as_str() {
+        reason.push_str(&format!(" · staging directory {path}"));
+    }
+    Some(reason)
 }
 
 fn execute(
@@ -213,18 +233,11 @@ fn execute(
                     diagnostic.push_str(&format!(" ({member})"));
                 }
             }
-            _ if event["type"] == "error" || event.get("error").is_some() => {
-                let err = event.get("error").unwrap_or(&event);
-                reason = format!("{}: {}", string(err, "code"), string(err, "message"));
-                if err["code"] == "invalid_epub" && !diagnostic.is_empty() {
-                    reason.clone_from(&diagnostic);
-                }
-                if let Some(path) = err["staging_path"].as_str() {
-                    reason.push_str(&format!(" · staging directory {path}"));
-                }
-                message.clone_from(&reason);
-            }
             _ => {}
+        }
+        if let Some(error) = sidecar_error(&event, &diagnostic, &reason) {
+            reason = error;
+            message.clone_from(&reason);
         }
         if !message.is_empty() {
             let _ = tx.send(Event::Activity(message));
@@ -253,7 +266,21 @@ fn execute(
         .unwrap_or_else(|| format!("Conversion failed ({status})")))
 }
 
-fn run(mut req: Request, tx: Sender<Event>, cancellation: Arc<Mutex<Cancellation>>) {
+fn run(
+    mut req: Request,
+    tx: Sender<Event>,
+    cancellation: Arc<Mutex<Cancellation>>,
+    retry_id: Option<String>,
+) {
+    if let Some(id) = retry_id {
+        match super::completed::retry_settings(&id) {
+            Ok(settings) => req.id = string(&settings, "id"),
+            Err(error) => {
+                let _ = tx.send(Event::RetryRejected(error));
+                return;
+            }
+        }
+    }
     let mut stage = "conversion".to_owned();
     let (outcome, reason) = match execute(&mut req, &tx, &mut stage, &cancellation) {
         Ok(s) if s == "cancelled" => (s, "Conversion cancelled".to_owned()),
@@ -279,12 +306,7 @@ fn run(mut req: Request, tx: Sender<Event>, cancellation: Arc<Mutex<Cancellation
         ),
         Err(e) => format!("Could not save history: {e}"),
     };
-    let detail = [reason, warning]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let _ = tx.send(Event::Finished(req, outcome, detail));
+    let _ = tx.send(Event::Finished(req, row, warning));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -341,6 +363,8 @@ pub struct Import {
     outcome: String,
     phase: String,
     activity: VecDeque<String>,
+    history_id: Option<String>,
+    pub unsaved: Vec<Value>,
     show_log: bool,
     status: String,
     queue_index: usize,
@@ -399,6 +423,8 @@ impl Import {
             outcome: String::new(),
             phase: String::new(),
             activity: VecDeque::new(),
+            history_id: None,
+            unsaved: Vec::new(),
             show_log: true,
             status: String::new(),
             queue_index: 0,
@@ -719,9 +745,9 @@ impl Import {
             });
         }
         self.pending = requests;
-        self.start_next()
+        self.start_next(None)
     }
-    fn start_next(&mut self) -> Option<Tab> {
+    fn start_next(&mut self, retry_id: Option<String>) -> Option<Tab> {
         let req = self.pending.pop_front()?;
         self.current = Some(req.clone());
         self.running = true;
@@ -734,20 +760,27 @@ impl Import {
         let tx = self.tx.clone();
         self.cancellation = Arc::default();
         let cancellation = self.cancellation.clone();
-        thread::spawn(move || run(req, tx, cancellation));
+        thread::spawn(move || run(req, tx, cancellation, retry_id));
         Some(Tab::Queue)
     }
     fn retry(&mut self) -> Option<Tab> {
         if self.running || self.outcome == "succeeded" {
             return None;
         }
-        self.pending.push_front(self.current.clone()?);
-        self.start_next()
+        let req = self.current.clone()?;
+        let retry_id = if req.save && !req.id.is_empty() {
+            self.history_id.clone()
+        } else {
+            None
+        };
+        self.pending.push_front(req);
+        self.start_next(retry_id)
     }
-    pub fn retry_request(&mut self, row: &Value) -> Option<Tab> {
+    pub fn retry_request(&mut self, attempt: &Value) -> Option<Tab> {
         if self.running {
             return None;
         }
+        let row = &attempt["request"];
         let req = Request {
             source: self.resolve(row["source"].as_str()?),
             output: self.resolve(row["output"].as_str()?),
@@ -757,9 +790,11 @@ impl Import {
             id: string(row, "id"),
             max_slots: row["maxSlots"].as_u64(),
         };
+        let retry_id = (req.save && !req.id.is_empty()).then(|| string(attempt, "id"));
+        self.history_id = Some(string(attempt, "id"));
         self.pending.clear();
         self.pending.push_back(req);
-        self.start_next()
+        self.start_next(retry_id)
     }
 
     pub fn tick(&mut self) -> Option<Tab> {
@@ -793,16 +828,30 @@ impl Import {
                     self.activity.push_back(message);
                 }
                 Event::Phase(phase) => self.phase = phase,
-                Event::Finished(req, outcome, detail) => {
+                Event::RetryRejected(error) => {
+                    self.running = false;
+                    self.outcome = "failed".into();
+                    self.status = error;
+                }
+                Event::Finished(req, mut row, warning) => {
                     self.current = Some(req);
                     self.running = false;
-                    self.outcome = outcome;
-                    self.status = detail;
-                    if self.outcome == "succeeded" && self.status.is_empty() {
+                    self.history_id = Some(string(&row, "id"));
+                    self.outcome = string(&row, "outcome");
+                    self.status = string(&row, "reason");
+                    if !warning.is_empty() {
+                        row["historyWarning"] = Value::String(warning.clone());
+                        self.unsaved.push(row);
+                        if !self.status.is_empty() {
+                            self.status.push_str(" · ");
+                        }
+                        self.status.push_str(&warning);
+                    }
+                    if self.outcome == "succeeded" {
                         tab = if self.pending.is_empty() {
                             Some(Tab::Completed)
                         } else {
-                            self.start_next()
+                            self.start_next(None)
                         };
                     }
                 }
@@ -902,7 +951,7 @@ impl Import {
     }
 
     pub fn at_top(&self, queue: bool) -> bool {
-        if self.editor.is_some() {
+        if !queue && self.editor.is_some() {
             return false;
         }
         let focus = if queue {
@@ -1443,6 +1492,38 @@ fn block(title: &str, palette: Palette, active: bool) -> Block<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finished_envelope_keeps_cleanup_path_ahead_of_earlier_errors() {
+        let event = json!({"type":"finished", "outcome":"failed", "error":{
+            "code":"cleanup_incomplete","message":"Cleanup failed","staging_path":"/stage/book"}});
+        assert_eq!(
+            sidecar_error(&event, "invalid chapter", "conversion failed").as_deref(),
+            Some("cleanup_incomplete: Cleanup failed · staging directory /stage/book")
+        );
+    }
+
+    #[test]
+    fn history_failure_keeps_the_completed_result_in_session() {
+        let mut import = Import::new();
+        let row = json!({"id":"first","outcome":"succeeded","path":"/output"});
+        let req = Request {
+            source: "book.epub".into(),
+            output: "/output".into(),
+            repair: false,
+            save: false,
+            pane: false,
+            id: String::new(),
+            max_slots: None,
+        };
+        import
+            .tx
+            .send(Event::Finished(req, row, "history is locked".into()))
+            .unwrap();
+        assert!(matches!(import.tick(), Some(Tab::Completed)));
+        assert_eq!(import.unsaved[0]["historyWarning"], "history is locked");
+        assert_eq!(import.unsaved[0]["path"], "/output");
+    }
+
     #[test]
     fn batch_output_suffix_and_epub_sidecar_options() {
         let source = PathBuf::from("/work/BOOK.TEI.XML");

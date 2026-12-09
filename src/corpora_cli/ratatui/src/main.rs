@@ -103,6 +103,8 @@ impl App {
             Action::Retry(req) => {
                 if let Some(tab) = self.import.retry_request(&req) {
                     self.select(tab);
+                } else {
+                    self.completed.retry_busy();
                 }
             }
         }
@@ -112,8 +114,13 @@ impl App {
             || self.completed.busy()
             || self.browser.as_ref().is_some_and(|b| b.busy())
     }
-    fn tick(&mut self) {
-        if let Some(tab) = self.import.tick() {
+    fn tick(&mut self) -> bool {
+        let mut changed = self.import.busy() || self.completed.busy();
+        let next = self.import.tick();
+        for row in self.import.unsaved.drain(..) {
+            self.completed.remember_unsaved(row);
+        }
+        if let Some(tab) = next {
             self.select(tab)
         }
         if let Some(action) = self.completed.tick() {
@@ -122,8 +129,9 @@ impl App {
             }
         }
         if let Some(browser) = &mut self.browser {
-            browser.tick();
+            changed |= browser.tick();
         }
+        changed
     }
     fn editing(&self) -> bool {
         if self.browser.is_some() {
@@ -131,7 +139,8 @@ impl App {
         }
         match self.tab {
             Tab::Completed => self.completed.editing(),
-            _ => self.import.editing(),
+            Tab::Import => self.import.editing(),
+            Tab::Queue => false,
         }
     }
     fn key(&mut self, key: KeyEvent) -> bool {
@@ -353,8 +362,7 @@ fn run() -> io::Result<()> {
         }
         let busy = app.busy();
         if busy && !event::poll(Duration::from_millis(24))? {
-            app.tick();
-            dirty = true;
+            dirty = app.tick();
             continue;
         }
         let event = event::read()?;
@@ -373,8 +381,7 @@ fn run() -> io::Result<()> {
             _ => dirty = false,
         }
         if busy {
-            app.tick();
-            dirty = true;
+            dirty |= app.tick();
         }
     }
     Ok(())
@@ -390,6 +397,20 @@ fn main() -> io::Result<()> {
 mod shell_tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn import_editor_does_not_capture_queue_shortcuts() {
+        let mut app = App::new();
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        app.key(key(KeyCode::Char('p')));
+        assert!(app.editing());
+        app.select(Tab::Queue);
+        assert!(!app.editing());
+        app.key(key(KeyCode::Up));
+        assert!(app.tabs_focused);
+        app.key(key(KeyCode::Char('3')));
+        assert!(app.tab == Tab::Completed);
+    }
 
     #[test]
     fn numbered_tabs_follow_arrows_and_use_their_drawn_mouse_targets() {

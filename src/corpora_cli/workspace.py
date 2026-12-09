@@ -170,9 +170,7 @@ def run_ratatui() -> int:
         ):
             digest.update(path.relative_to(crate).as_posix().encode() + b"\0" + path.read_bytes())
         target = tui_workdir().resolve() / "ratatui" / digest.hexdigest()[:24]
-        binary = (
-            target / "release" / ("corpora-ratatui.exe" if os.name == "nt" else "corpora-ratatui")
-        )
+        binary = target / "bin" / ("corpora-ratatui.exe" if os.name == "nt" else "corpora-ratatui")
         if not binary.is_file():
             cargo = shutil.which("cargo")
             if not cargo:
@@ -180,7 +178,19 @@ def run_ratatui() -> int:
                     "the Ratatui POC needs Cargo for its first build, or set CORPORA_RATATUI_BIN."
                 )
             result = subprocess.run(
-                [cargo, "build", "--release", "--locked", "--target-dir", str(target)],
+                [
+                    cargo,
+                    "install",
+                    "--path",
+                    ".",
+                    "--locked",
+                    "--target",
+                    "host-tuple",
+                    "--root",
+                    str(target),
+                    "--target-dir",
+                    str(target / "build"),
+                ],
                 cwd=crate,
                 stdout=sys.stderr,
             )

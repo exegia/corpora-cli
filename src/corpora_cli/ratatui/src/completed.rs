@@ -10,6 +10,7 @@ use ratatui::{
 };
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     env,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -59,6 +60,14 @@ fn run(args: &[&str]) -> Result<Value, String> {
         .unwrap_or_else(|| format!("corpora {}: {}", args[0], output.status)))
 }
 
+pub(super) fn retry_settings(id: &str) -> Result<Value, String> {
+    let data = run(&["tui-history", "retry", &json!({"id": id}).to_string()])?;
+    data.get("request")
+        .filter(|r| r.is_object())
+        .cloned()
+        .ok_or("History returned no retry settings".into())
+}
+
 fn dataset_path(id: &str) -> Result<String, String> {
     let data = run(&["tui-history", "open", &json!({"id": id}).to_string()])?;
     data["path"]
@@ -86,10 +95,9 @@ enum Operation {
     List,
     Browse(String),
     BrowsePath(String),
-    ValidateSelected(String),
+    ValidateSelected(String, Option<String>),
     ValidatePath(String),
     ValidateInPane(String),
-    Retry(String),
     Lookup(String),
     Download { job: String, path: String },
 }
@@ -116,24 +124,22 @@ impl Operation {
             Self::Download { job, path } => {
                 run(&["sidecar", "job", &job, "--output", &path]).map(Reply::Downloaded)
             }
-            Self::Retry(id) => {
-                let data = run(&["tui-history", "retry", &json!({"id": id}).to_string()])?;
-                let request = data
-                    .get("request")
-                    .filter(|r| r.is_object())
-                    .ok_or("History returned no retry settings")?;
-                Ok(Reply::Action(Action::Retry(request.clone())))
-            }
-            Self::ValidateSelected(id) => {
-                let data = dataset_path(&id)
+            Self::ValidateSelected(id, local) => {
+                let persist = local.is_none();
+                let data = local
+                    .map_or_else(|| dataset_path(&id), Ok)
                     .and_then(|p| validate(&p))
                     .unwrap_or_else(|e| json!({"error": e}));
-                let warning = run(&[
-                    "tui-history",
-                    "verdict",
-                    &json!({"id": id, "validation": data}).to_string(),
-                ])
-                .err();
+                let warning = if persist {
+                    run(&[
+                        "tui-history",
+                        "verdict",
+                        &json!({"id": id, "validation": data}).to_string(),
+                    ])
+                    .err()
+                } else {
+                    None
+                };
                 Ok(Reply::Validated {
                     id: Some(id),
                     data,
@@ -276,6 +282,7 @@ impl PaneScroll {
 }
 
 pub struct Completed {
+    unsaved_ids: HashSet<String>,
     rows: Vec<Value>,
     list: ListState,
     focus: Control,
@@ -297,6 +304,7 @@ pub struct Completed {
 impl Completed {
     pub fn new() -> Self {
         Self {
+            unsaved_ids: HashSet::new(),
             rows: Vec::new(),
             list: ListState::default(),
             focus: Control::Rows,
@@ -321,6 +329,14 @@ impl Completed {
     }
     pub fn editing(&self) -> bool {
         self.editor.is_some()
+    }
+    pub fn remember_unsaved(&mut self, row: Value) {
+        self.unsaved_ids.insert(string(&row, "id").to_owned());
+        self.rows.insert(0, row);
+        self.select(0);
+    }
+    pub fn retry_busy(&mut self) {
+        self.status = "Wait for the current conversion before retrying.".into();
     }
     pub fn refresh(&mut self) {
         self.start(Operation::List, "Loading conversions…");
@@ -361,7 +377,13 @@ impl Completed {
             Ok(Reply::Action(action)) => return Some(action),
             Ok(Reply::Listed(data)) => {
                 let prior = self.row().map(|r| string(r, "id").to_owned());
-                self.rows = data["rows"].as_array().cloned().unwrap_or_default();
+                let stored = data["rows"].as_array().into_iter().flatten();
+                for row in stored.clone() {
+                    self.unsaved_ids.remove(string(row, "id"));
+                }
+                self.rows
+                    .retain(|r| self.unsaved_ids.contains(string(r, "id")));
+                self.rows.extend(stored.cloned());
                 let index = self
                     .rows
                     .iter()
@@ -369,6 +391,12 @@ impl Completed {
                     .unwrap_or(0);
                 self.select(index);
                 self.status = string(&data, "warning").into();
+                if self.status.is_empty() {
+                    self.status = self
+                        .row()
+                        .map(|r| string(r, "historyWarning").to_owned())
+                        .unwrap_or_default();
+                }
             }
             Ok(Reply::LookedUp(data)) => {
                 if data["row"].is_object() {
@@ -584,7 +612,7 @@ impl Completed {
         }
     }
 
-    fn activate(&mut self, control: Control) {
+    fn activate(&mut self, control: Control) -> Option<Action> {
         let id = self
             .row()
             .map(|r| string(r, "id").to_owned())
@@ -593,32 +621,37 @@ impl Completed {
             match control {
                 Control::Open => {
                     self.start(Operation::BrowsePath(path.clone()), "Opening dataset…");
-                    return;
+                    return None;
                 }
                 Control::Validate => {
                     self.start(Operation::ValidatePath(path.clone()), "Validating dataset…");
-                    return;
+                    return None;
                 }
-                Control::Retry => return,
+                Control::Retry => return None,
                 _ => {}
             }
         }
+        let local = self
+            .row()
+            .filter(|r| self.unsaved_ids.contains(string(r, "id")))
+            .map(|r| string(r, "path").to_owned());
         match control {
-            Control::Rows | Control::Open if self.succeeded() => {
-                self.start(Operation::Browse(id), "Opening dataset…")
-            }
-            Control::Validate if self.succeeded() => {
-                self.start(Operation::ValidateSelected(id), "Validating dataset…")
-            }
-            Control::Retry if self.retryable() => {
-                self.start(Operation::Retry(id), "Loading retry settings…")
-            }
+            Control::Rows | Control::Open if self.succeeded() => self.start(
+                local.map_or(Operation::Browse(id), Operation::BrowsePath),
+                "Opening dataset…",
+            ),
+            Control::Validate if self.succeeded() => self.start(
+                Operation::ValidateSelected(id, local),
+                "Validating dataset…",
+            ),
+            Control::Retry if self.retryable() => return Some(Action::Retry(self.row()?.clone())),
             Control::Lookup => self.editor = Some(Editor::new(control, self.job.clone())),
             Control::Path | Control::Download => {
                 self.editor = Some(Editor::new(control, String::new()))
             }
             _ => {}
         }
+        None
     }
     fn submit(&mut self, editor: Editor) {
         let text = editor.value.trim();
@@ -691,13 +724,13 @@ impl Completed {
             KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down => self.arrows(key.code),
             KeyCode::PageDown => self.scroll_current(8),
             KeyCode::PageUp => self.scroll_current(-8),
-            KeyCode::Enter => self.activate(self.focus),
-            KeyCode::Char('v') => self.activate(Control::Validate),
-            KeyCode::Char('p') => self.activate(Control::Path),
-            KeyCode::Char('j') => self.activate(Control::Lookup),
-            KeyCode::Char('d') if !self.job.is_empty() => self.activate(Control::Download),
-            KeyCode::Char('r') => self.activate(Control::Retry),
-            KeyCode::Char('o') => self.activate(Control::Open),
+            KeyCode::Enter => return self.activate(self.focus),
+            KeyCode::Char('v') => return self.activate(Control::Validate),
+            KeyCode::Char('p') => return self.activate(Control::Path),
+            KeyCode::Char('j') => return self.activate(Control::Lookup),
+            KeyCode::Char('d') if !self.job.is_empty() => return self.activate(Control::Download),
+            KeyCode::Char('r') => return self.activate(Control::Retry),
+            KeyCode::Char('o') => return self.activate(Control::Open),
             KeyCode::Esc => {
                 self.other_verdict = None;
                 self.details_scroll.offset = 0;
@@ -732,7 +765,7 @@ impl Completed {
         } else if let Some((_, control)) = self.hits.iter().find(|(r, _)| r.contains(point)) {
             self.focus = *control;
             match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => self.activate(self.focus),
+                MouseEventKind::Down(MouseButton::Left) => return self.activate(self.focus),
                 MouseEventKind::ScrollUp => self.scroll_current(-3),
                 MouseEventKind::ScrollDown => self.scroll_current(3),
                 _ => {}

@@ -488,12 +488,15 @@ impl Browser {
         self.pending || self.window.is_some()
     }
 
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self) -> bool {
+        let mut changed = false;
         if let Some(window) = &mut self.window {
             while let Ok(nodes) = window.events.try_recv() {
+                changed |= self.selected_ids != nodes;
                 self.selected_ids = nodes;
             }
             if let Ok(Some(status)) = window.child.try_wait() {
+                changed = true;
                 self.window = None;
                 self.selected_ids.clear();
                 if !status.success() {
@@ -505,11 +508,19 @@ impl Browser {
         }
         while let Ok((request, result)) = self.replies.try_recv() {
             self.pending = false;
+            changed = true;
             match result {
                 Err(err) => {
-                    self.error = Some(err);
-                    // Avoid resubmitting a failed request every frame.
-                    return;
+                    if self
+                        .rows
+                        .get(self.cursor)
+                        .is_some_and(|r| r.item.node != request.node && r.more.is_none())
+                    {
+                        self.load_selection();
+                    } else {
+                        self.error = Some(err);
+                    }
+                    continue;
                 }
                 Ok(mut page) => {
                     if let Some(chapter) = page.chapter.take() {
@@ -524,6 +535,7 @@ impl Browser {
                             }
                             Err(e) => self.error = Some(e),
                         }
+                        self.load_selection();
                         continue;
                     }
                     if request.offset > 0 {
@@ -539,6 +551,7 @@ impl Browser {
                 }
             }
         }
+        changed
     }
 
     fn rebuild(&mut self) {
