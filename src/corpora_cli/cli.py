@@ -825,6 +825,21 @@ def _optional_tool():
         raise typer.Exit(2) from exc
 
 
+@app.command("tui-validator", hidden=True)
+def tui_validator(install: bool = False) -> None:
+    """Check or install the optional validator at the terminal user's request."""
+    import subprocess
+
+    from corpora_cli import validator_install
+
+    try:
+        if install:
+            validator_install.install()
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise _refuse(str(error), "install_failed", True) from error
+    _emit_json({"available": core_archive.discover_validator() is not None})
+
+
 @app.command("tui-dataset", hidden=True)
 def tui_dataset(path: Path) -> None:
     """Serve the terminal browser's local TF node requests."""

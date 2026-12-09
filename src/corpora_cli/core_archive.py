@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from corpora_cli.epub_runtime import _executable
+from corpora_cli.validator_install import validator_path
 
 VIEWS = ("manifest", "index", "sections", "content", "node", "versions")
 
@@ -81,7 +82,11 @@ class Staged:
 
 def discover_validator() -> Path | None:
     """Return core's ``corpora-validate`` command when it can run."""
-    return _executable("CORPORA_VALIDATE_BIN", "corpora-validate")
+    command = _executable("CORPORA_VALIDATE_BIN", "corpora-validate")
+    if command or os.environ.get("CORPORA_VALIDATE_BIN"):
+        return command
+    managed = validator_path()
+    return managed if managed.is_file() and os.access(managed, os.X_OK) else None
 
 
 def _shebang_interpreter(script: Path) -> Path | None:
@@ -106,6 +111,8 @@ def discover_core_python() -> Path | None:
         python = Path(configured).expanduser().absolute()
         return python if python.is_file() and os.access(python, os.X_OK) else None
     validator = discover_validator()
+    if validator == validator_path():
+        return validator.with_name("python")
     return _shebang_interpreter(validator) if validator is not None else None
 
 

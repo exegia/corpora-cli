@@ -43,6 +43,9 @@ fn run(args: &[&str]) -> Result<Value, String> {
         });
     if let Some(ref data) = value {
         if let Some(error) = data["error"].as_str() {
+            if args.first() == Some(&"validate") && data["code"] == "core_unavailable" {
+                return Ok(data.clone());
+            }
             return Err(error.to_owned());
         }
         // The validator returns exit 1 for a successfully diagnosed invalid dataset.
@@ -96,7 +99,7 @@ enum Operation {
     List,
     Browse(String),
     BrowsePath(String),
-    ValidateSelected(String, Option<String>),
+    ValidateSelected(String, Option<String>, bool),
     Lookup(String),
     Download { job: String, path: String },
 }
@@ -123,7 +126,10 @@ impl Operation {
             Self::Download { job, path } => {
                 run(&["sidecar", "job", &job, "--output", &path]).map(Reply::Downloaded)
             }
-            Self::ValidateSelected(id, local) => {
+            Self::ValidateSelected(id, local, install) => {
+                if install {
+                    install_validator()?;
+                }
                 let persist = local.is_none();
                 let data = local
                     .map_or_else(|| dataset_path(&id), Ok)
@@ -145,9 +151,17 @@ impl Operation {
     }
 }
 
+fn install_validator() -> Result<(), String> {
+    run(&["tui-validator", "--install"]).map(|_| ())
+}
+
+fn needs_validator(result: &Value) -> bool {
+    result["code"] == "core_unavailable"
+}
+
 fn validate(path: &str) -> Result<Value, String> {
     let result = run(&["validate", path, "--json"])?;
-    if !result["valid"].is_boolean() {
+    if !needs_validator(&result) && !result["valid"].is_boolean() {
         return Err("Validator returned no verdict".into());
     }
     Ok(result)
@@ -384,14 +398,21 @@ impl Completed {
                 self.status = format!("Saved {} bytes to {}", data["size"], string(&data, "path"))
             }
             Ok(Reply::Validated { id, data, warning }) => {
-                self.status = verdict(&data);
+                let missing = needs_validator(&data);
+                if !missing {
+                    self.status = verdict(&data);
+                }
                 if let Some(row) = self.rows.iter_mut().find(|r| string(r, "id") == id) {
                     row["validation"] = data;
                 }
                 if let Some(warning) = warning {
                     self.status.push_str(&format!(" · History: {warning}"));
                 }
-                self.focus = Control::Details;
+                self.focus = if missing {
+                    Control::Validate
+                } else {
+                    Control::Details
+                };
                 self.details_scroll.offset = 0;
                 self.inspector_scroll.offset = 0;
             }
@@ -575,6 +596,11 @@ impl Completed {
         }
     }
 
+    fn needs_install(&self) -> bool {
+        self.row()
+            .is_some_and(|row| needs_validator(&row["validation"]))
+    }
+
     fn activate(&mut self, control: Control) -> Option<Action> {
         let id = self
             .row()
@@ -590,8 +616,12 @@ impl Completed {
                 "Opening dataset…",
             ),
             Control::Validate if self.succeeded() => self.start(
-                Operation::ValidateSelected(id, local),
-                "Validating dataset…",
+                Operation::ValidateSelected(id, local, self.needs_install()),
+                if self.needs_install() {
+                    "Installing validator…"
+                } else {
+                    "Validating dataset…"
+                },
             ),
             Control::Retry if self.retryable() => return Some(Action::Retry(self.row()?.clone())),
             Control::Lookup => self.editor = Some(Editor::new(control, self.job.clone())),
@@ -660,7 +690,10 @@ impl Completed {
             KeyCode::PageDown => self.scroll_current(8),
             KeyCode::PageUp => self.scroll_current(-8),
             KeyCode::Enter => return self.activate(self.focus),
-            KeyCode::Char('v') => return self.activate(Control::Validate),
+            KeyCode::Char('i' | 'I') if self.needs_install() => {
+                return self.activate(Control::Validate)
+            }
+            KeyCode::Char('v') if !self.needs_install() => return self.activate(Control::Validate),
             KeyCode::Char('j') => return self.activate(Control::Lookup),
             KeyCode::Char('d') if !self.job.is_empty() => return self.activate(Control::Download),
             KeyCode::Char('r') => return self.activate(Control::Retry),
@@ -716,11 +749,13 @@ impl Completed {
         let muted = if light { Color::DarkGray } else { Color::Gray };
         let footer = self.footer_layout(area.width);
         let footer_height = footer.last().map_or(1, |(r, _)| r.bottom());
-        let [body, prompt, buttons, status] = Layout::vertical([
+        let show_install = self.needs_install() && !self.busy() && !self.editing();
+        let [body, prompt, buttons, status, install] = Layout::vertical([
             Constraint::Min(1),
             Constraint::Length(2),
             Constraint::Length(footer_height),
-            Constraint::Length(1),
+            Constraint::Length(u16::from(!show_install || !self.status.is_empty())),
+            Constraint::Length(u16::from(show_install)),
         ])
         .areas(area);
         let [rail, content_area] = Layout::horizontal([
@@ -787,7 +822,7 @@ impl Completed {
         frame.render_widget(details, center);
         let mut body_rect = inner;
         if self.succeeded() && inner.height > 0 {
-            let validate = Rect::new(inner.x, inner.y, inner.width.min(22), 1);
+            let validate = Rect::new(inner.x, inner.y, inner.width.min(30), 1);
             self.button(frame, validate, Control::Validate, accent);
             body_rect.y += 1;
             body_rect.height -= 1;
@@ -904,6 +939,10 @@ impl Completed {
             Paragraph::new(self.status.as_str()).style(Style::default().fg(muted)),
             status,
         );
+        if show_install {
+            let hit = install_prompt(frame, install, light);
+            self.hits.push((hit, Control::Validate));
+        }
     }
 
     fn button(&mut self, frame: &mut Frame, area: Rect, control: Control, accent: Color) {
@@ -912,11 +951,44 @@ impl Completed {
             style = style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
         }
         frame.render_widget(
-            Paragraph::new(format!("[ {} ]", control.label())).style(style),
+            Paragraph::new(format!(
+                "[ {} ]",
+                if control == Control::Validate && self.needs_install() {
+                    "I / Enter Install validator"
+                } else {
+                    control.label()
+                }
+            ))
+            .style(style),
             area,
         );
         self.hits.push((area, control));
     }
+}
+
+fn install_prompt(frame: &mut Frame, area: Rect, light: bool) -> Rect {
+    let action = "[I] Install";
+    let warning = "Validation tool not installed";
+    let color = if light {
+        Color::Rgb(166, 66, 0)
+    } else {
+        Color::Rgb(255, 166, 77)
+    };
+    let style = Style::default().fg(color);
+    let line = Line::from(vec![
+        Span::styled(
+            action,
+            style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        ),
+        Span::styled(format!("  {warning}"), style),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+    Rect::new(
+        area.x,
+        area.y,
+        area.width.min(action.len() as u16),
+        area.height,
+    )
 }
 
 fn display_value(value: &Value) -> String {
