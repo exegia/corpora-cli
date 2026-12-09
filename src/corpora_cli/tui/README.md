@@ -91,3 +91,5 @@ repository root).
 
 Keep logic that does not need the UI in `src/commands.ts`, where
 `App.test.tsx` can test it directly.
+
+In **Completed**, choose a converted dataset and press **Validate dataset** to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. You can also enter a bundle directory, TF ZIP, or .corpus file there and press **Check corpus**.

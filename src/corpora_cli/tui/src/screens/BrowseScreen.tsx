@@ -22,7 +22,7 @@ export function BrowseScreen(props: { app: Store }) {
   return (
     <View class={compact() ? "gap-4" : "gap-5"}>
       <Button onPress={() => app.navigate("validate")}><Text class="text-foreground">← Validation checks</Text></Button>
-      <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.corpus.set} placeholder="a bundle directory, or a .zip / .corpus archive" />
+      <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.setCorpus} disabled={app.busy()} placeholder="a bundle directory, or a .zip / .corpus archive" />
       <Action title="Load sections" busy={app.busy} onPress={app.browse} />
       <If when={compact() && app.sections().length > 0}><Hierarchy app={app} /></If>
       <If when={app.passages().length > 0}>
