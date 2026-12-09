@@ -165,17 +165,7 @@ converter's own output go to standard error. Exit codes: 0 converted, 1 the
 conversion failed (including a PDF below the core score gate), 2 a bad request
 or missing core tools, 130 cancelled. EPUB archives may be up to 500 MiB.
 
-> **Changed in the corpora-core migration.** `convert` no longer writes a
-> `.corpus` archive, and plain text, Markdown, HTML and ZIP sources are no
-> longer accepted. The `--name`, `--description`, `--category` and `--force`
-> options were removed.
-
 <img src="https://docs.exegia.co/images/cli/corpora-convert-help.svg" alt="corpora convert --help output" width="760">
-
-`corpora convert-epub SOURCE --output DIR` remains as the EPUB-only form of the
-same command.
-
-<img src="https://docs.exegia.co/images/cli/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
 ### Save EPUB progress and the full bundle
 
@@ -362,12 +352,6 @@ With no `--map`, the mapping is inferred from depth alignment, unit counts
 and anchor concordance, printed with its evidence, and must be confirmed —
 pass `--yes` in scripts and CI.
 
-> **Removed with corpora-py.** `corpora library` (`list`, `show`, and the
-> locked `publish`/`download`/`delete`) is gone: shared storage belongs to the
-> Corpora API now. `corpora show` replaces `library show` for local bundles
-> and archives. The `corpora-api` and `cf-mcp` commands were entry points of
-> the corpora-py dependency, so releases without it install only `corpora`.
-
 ## Credits
 
 - **[Cody Kingham](https://github.com/Context-Fabric/context-fabric)** — for
@@ -384,7 +368,7 @@ pass `--yes` in scripts and CI.
 ### Release demos
 
 Each published GitHub Release gets a `corpora-cli-demos.zip` asset containing
-six CLI screenshots, the EPUB conversion GIF, the reference GIF and its
+five CLI screenshots, the EPUB conversion GIF, the reference GIF and its
 transcript. The workflow runs against the release commit. Rerun it to replace
 the archive on that release.
 

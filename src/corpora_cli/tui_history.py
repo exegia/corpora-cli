@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from corpora_cli.epub_handoff import (
+from corpora_cli.conversion.handoff import (
     HandoffError,
     digest,
     exclusive_handoff,

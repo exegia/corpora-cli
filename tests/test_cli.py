@@ -64,8 +64,8 @@ class TestConvertRequests:
         with pytest.raises(SystemExit) as excinfo:
             cli.main(["convert", str(source)])
         message = _usage_error(excinfo, capsys)
-        assert "no longer a supported source" in message
-        assert "EPUB, TEI and PDF" in message
+        assert "cannot infer a source format" in message
+        assert ".epub" in message
 
     def test_retired_format_names_are_not_accepted(self, tmp_path, capsys):
         source = tmp_path / "dataset.zip"
@@ -137,7 +137,7 @@ class TestUnexpectedFailures:
         def interrupt(_archive):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(cli.core_archive, "validate", interrupt)
+        monkeypatch.setattr(cli.archive_validation, "validate", interrupt)
 
         assert cli.main(["validate", str(corpus)]) == 130
         captured = capsys.readouterr()
@@ -151,3 +151,21 @@ class TestBareInvocation:
         # bad usage.
         assert cli.main([]) == 2
         assert "convert" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_tei_report_json_and_exit_code(tmp_path, monkeypatch, capsys, passed):
+    import json
+
+    output = tmp_path / "coverage"
+
+    def worker(operation, source, directory, extra):
+        assert (operation, source, directory, extra) == ("validate-tei", tmp_path, output, [])
+        directory.mkdir()
+        (directory / "verdict.json").write_text(json.dumps({"passed": passed}))
+        return int(not passed)
+
+    monkeypatch.setattr(cli.reports, "generate", worker)
+    args = ["validate", str(tmp_path), "--tei-report", str(output), "--json"]
+    assert cli.main(args) == int(not passed)
+    assert json.loads(capsys.readouterr().out) == {"passed": passed}

@@ -80,7 +80,8 @@ try:
 except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
-from corpora_cli import core_archive, core_tools, ui, workspace
+from corpora_cli import core_archive, ui, workspace
+from corpora_cli.conversion.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.conversion.handoff import HandoffError, handoff, read_owner_job
 from corpora_cli.conversion.runner import run_converter
 from corpora_cli.conversion.runtime import (
@@ -88,10 +89,13 @@ from corpora_cli.conversion.runtime import (
     discover_pdf_runtime,
     discover_tei_converter,
 )
-from corpora_cli.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
 from corpora_cli.sidecar import serve as serve_sidecar
+from corpora_cli.validation import archive as archive_validation
+from corpora_cli.validation import reports
+from corpora_cli.validation import runtime as validator_runtime
+from corpora_cli.validation.tei import coverage_report
 
 ui.style_typer_help()
 
@@ -113,35 +117,44 @@ app.add_typer(sidecar_app, help="Run commands for client apps or serve protocol-
 DEFAULT_API = "https://api.exegia.co"
 
 
-@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
-def doc4cf(
+class ExploreReport(StrEnum):
+    INVENTORY = "inventory"
+    SITE = "site"
+    MARKDOWN = "markdown"
+    ANALYSIS = "analyze"
+
+
+_ReportSource = Annotated[
+    Path, typer.Argument(exists=True, file_okay=False, help="TF directory or converted bundle")
+]
+_ReportOutput = Annotated[Path, typer.Option("--output", "-o", help="New report directory")]
+_REPORT_CONTEXT = {"allow_extra_args": True, "ignore_unknown_options": True}
+
+
+@app.command(context_settings=_REPORT_CONTEXT)
+def explore(
     ctx: typer.Context,
-    operation: Annotated[
-        str, typer.Argument(help="inventory, validate-tei, site, markdown, or analyze")
-    ],
-    source: Annotated[
-        Path, typer.Argument(exists=True, file_okay=False, help="TF directory or converted bundle")
-    ],
-    output: Annotated[Path, typer.Option("--output", "-o", help="New artifact directory")],
+    source: _ReportSource,
+    output: _ReportOutput,
+    report: Annotated[ExploreReport, typer.Option("--report")] = ExploreReport.INVENTORY,
 ) -> None:
-    """Inspect a corpus or export its reference with the core Doc4CF worker."""
-    tool = core_tools.discover_doc4cf()
-    if tool is None:
-        raise typer.BadParameter("Install corpora-doc4cf or set CORPORA_DOC4CF_BIN")
-    tf = source / "tf" if (source / "tf" / "otype.tf").is_file() else source
-    code = run_converter(
-        [tool, operation, tf, output, *ctx.args], lambda line: typer.echo(line, err=True)
-    )
+    """Inspect a dataset or export a site, Markdown, or explicit model analysis."""
+    with _core_errors(False):
+        code = reports.generate(report.value, source, output, ctx.args)
     if code:
         raise typer.Exit(code)
     typer.echo(output)
 
 
-# Formats the retired corpora-py pipeline converted; corpora-core has no
-# converter for them.
-_RETIRED_EXTENSIONS = frozenset(
-    {".html", ".htm", ".xhtml", ".txt", ".text", ".md", ".markdown", ".zip"}
-)
+@app.command(context_settings=_REPORT_CONTEXT)
+def graph(ctx: typer.Context, source: _ReportSource, output: _ReportOutput) -> None:
+    """Export the corpus knowledge graph and its browsable reference site."""
+    with _core_errors(False):
+        code = reports.generate("site", source, output, ctx.args)
+    if code:
+        raise typer.Exit(code)
+    typer.echo(output)
+
 
 _CORE_TOOLS_HINT = (
     "  Install the corpora-core converters (https://github.com/exegia/corpora-core) "
@@ -198,12 +211,6 @@ def _infer_format(source: Path, declared: ConvertFormat | str | None) -> Convert
     if source.is_dir():
         return ConvertFormat.TEI
     suffix = source.suffix.lower()
-    if suffix in _RETIRED_EXTENSIONS:
-        raise ui.fail(
-            f"'{source.name}' is no longer a supported source — corpora convert "
-            "handles EPUB, TEI and PDF (plain text, Markdown, HTML and ZIP "
-            "sources were retired with the move to corpora-core)."
-        )
     inferred = EXTENSION_FORMATS.get(suffix)
     if inferred is None:
         known = ", ".join(sorted(EXTENSION_FORMATS))
@@ -466,34 +473,6 @@ def convert(
     _run_core_converter([*argv, *passthrough], target, "PDF")
 
 
-@app.command("convert-epub")
-def convert_epub(
-    source: Annotated[Path, typer.Argument(help="Path to a local EPUB file.", show_default=False)],
-    output: Annotated[
-        Path,
-        typer.Option(
-            "--output",
-            help="New output directory for the Text-Fabric bundle.",
-            show_default=False,
-        ),
-    ],
-    repair: Annotated[
-        bool,
-        typer.Option("--repair", help="Use the core converter's audited EPUB repair policy."),
-    ] = False,
-    max_slots: Annotated[
-        int,
-        typer.Option(
-            "--max-slots",
-            min=1,
-            help="Character-slot limit; raise it for very long books (no fixed ceiling).",
-        ),
-    ] = DEFAULT_MAX_SLOTS,
-) -> None:
-    """Convert a local EPUB to a validated Text-Fabric bundle (same as `convert`)."""
-    _run_epub_job(source, output, repair, max_slots)
-
-
 @sidecar_app.command("job")
 def owner_job(
     job_id: uuid.UUID,
@@ -593,6 +572,12 @@ def validate(
             show_default=False,
         ),
     ],
+    tei_report: Annotated[
+        Path | None,
+        typer.Option(
+            "--tei-report", help="Write an offline TEI feature coverage report to a new directory."
+        ),
+    ] = None,
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ) -> None:
     """Check that Text-Fabric and Context-Fabric can load a bundle or archive.
@@ -603,8 +588,18 @@ def validate(
     target = corpus.expanduser()
     if not target.exists():
         raise _refuse(f"corpus not found: {target}", "not_found", as_json)
+    if tei_report is not None:
+        with _core_errors(as_json):
+            code, verdict = coverage_report(target, tei_report)
+        if as_json:
+            _emit_json(verdict)
+        else:
+            typer.echo(tei_report)
+        if code:
+            raise typer.Exit(code)
+        return
     with _core_errors(as_json):
-        summary = core_archive.validate(target)
+        summary = archive_validation.validate(target)
     if as_json:
         _emit_json(summary)
     else:
@@ -835,14 +830,12 @@ def tui_validator(install: bool = False) -> None:
     """Check or install the optional validator at the terminal user's request."""
     import subprocess
 
-    from corpora_cli import validator_install
-
     try:
         if install:
-            validator_install.install()
+            validator_runtime.install()
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise _refuse(str(error), "install_failed", True) from error
-    _emit_json({"available": core_archive.discover_validator() is not None})
+    _emit_json({"available": validator_runtime.discover_validator() is not None})
 
 
 @app.command("tui-dataset", hidden=True)

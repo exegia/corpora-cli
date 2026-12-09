@@ -158,10 +158,6 @@ def main() -> int:
         with contextlib.suppress(SystemExit):
             cli.main(["convert", "--help"])
 
-    with _shot("corpora-convert-epub-help"):
-        with contextlib.suppress(SystemExit):
-            cli.main(["convert-epub", "--help"])
-
     with _shot("corpora-sidecar-convert-help"):
         with contextlib.suppress(SystemExit):
             cli.main(["sidecar", "convert", "--help"])

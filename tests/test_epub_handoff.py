@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from corpora_cli.epub_handoff import HandoffError, bundle_zip
+from corpora_cli.conversion.handoff import HandoffError, bundle_zip
 
 
 def test_full_reproducible_bundle(tmp_path):
@@ -42,7 +42,7 @@ def test_full_reproducible_bundle(tmp_path):
 def test_cleanup_incomplete_survives_retry(tmp_path, monkeypatch):
     from uuid import uuid4
 
-    from corpora_cli import epub_handoff as relay
+    from corpora_cli.conversion import handoff as relay
 
     source = tmp_path / "input.epub"
     source.write_bytes(b"source")
@@ -80,7 +80,7 @@ def test_failed_download_never_publishes_partial_zip(tmp_path, monkeypatch):
     import io
     from uuid import uuid4
 
-    from corpora_cli import epub_handoff as relay
+    from corpora_cli.conversion import handoff as relay
 
     monkeypatch.setenv("CORPORA_USER_TOKEN", "owner")
 

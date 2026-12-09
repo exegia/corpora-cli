@@ -367,7 +367,7 @@ def test_interrupted_worker_reaps_its_own_tool(tmp_path, tools, tool):
         [
             sys.executable,
             "-m",
-            "corpora_cli.epub_worker",
+            "corpora_cli.conversion.worker",
             "--source",
             str(source),
             "--output",
@@ -500,7 +500,7 @@ def test_convert_epub_human_command_uses_the_same_job_pipeline(
     monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(tools[1]))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
-    assert main(["convert-epub", str(source), "--output", str(output)]) == 0
+    assert main(["convert", str(source), "--output", str(output)]) == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == str(output)
     assert "validating: Checking the EPUB" in captured.err
@@ -522,7 +522,7 @@ def test_convert_epub_passes_its_slot_limit_to_both_core_tools(
     monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(tools[1]))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
-    assert main(["convert-epub", str(source), "--output", str(tmp_path / "out"), *args]) == 0
+    assert main(["convert", str(source), "--output", str(tmp_path / "out"), *args]) == 0
 
     calls = _tool_calls(log)
     assert [call[0] for call in calls] == ["corpora-epub-check", "epub-to-tf"]
@@ -536,7 +536,7 @@ def test_convert_epub_rejects_a_non_positive_slot_limit(tmp_path, tools, monkeyp
     monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", str(tools[0]))
     monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(tools[1]))
 
-    args = ["convert-epub", str(source), "--output", str(tmp_path / "out"), "--max-slots", "0"]
+    args = ["convert", str(source), "--output", str(tmp_path / "out"), "--max-slots", "0"]
     with pytest.raises(SystemExit) as excinfo:
         main(args)
     assert excinfo.value.code == 2
@@ -551,7 +551,7 @@ def test_one_shot_convert_shares_cli_work_and_resumes_durable_bundle(
     import zipfile
     from uuid import uuid4
 
-    from corpora_cli import epub_handoff
+    from corpora_cli.conversion import handoff
 
     checker, converter = tools
     monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", str(checker))
@@ -580,12 +580,12 @@ def test_one_shot_convert_shares_cli_work_and_resumes_durable_bundle(
             return {"upload_id": "reserved", "upload_url": "https://storage.example.test/upload"}
         elif path.endswith("/complete"):
             receipt["status"] = "succeeded"
-            raise epub_handoff.RemoteError(503)  # Commit succeeded, its response was lost.
+            raise handoff.RemoteError(503)  # Commit succeeded, its response was lost.
         else:
             assert path == url
         return receipt.copy()
 
-    monkeypatch.setattr(epub_handoff, "request", api)
+    monkeypatch.setattr(handoff, "request", api)
     args = [
         "convert",
         str(source),

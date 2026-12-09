@@ -23,7 +23,7 @@ cd "$CORPORA_DEMO_OUTPUT"
 vhs "$scripts/convert.tape"
 test -s "$CORPORA_DEMO_DIR/field-guide-tf/manifest.json"
 test -s "$CORPORA_DEMO_DIR/field-guide-tf/tf/otype.tf"
-files=(corpora-{help,convert-help,convert-epub-help,sidecar-convert-help,validate,show}.svg
+files=(corpora-{help,convert-help,sidecar-convert-help,validate,show}.svg
     corpora-{convert,references}.gif reference-demo.txt)
 for file in "${files[@]}"; do test -s "$file"; done
 zip -q "$work/demos.zip" "${files[@]}"

@@ -1,20 +1,4 @@
-"""Validation and Context-Fabric read views through ``corpora-core``.
-
-Both come from core's ``corpus-validate`` package, which this package does not
-bundle:
-
-- **Validation** runs its documented JSON command, ``corpora-validate``
-  (``CORPORA_VALIDATE_BIN``, then ``PATH``).
-- **Read views** (index, sections, content, node, versions, manifest) are a
-  Python API in that package, ``corpus_validate.read_archive``, with no
-  command of its own yet. They run in a short worker under the interpreter
-  that owns ``corpora-validate``: ``CORPORA_CORE_PYTHON`` when set, otherwise
-  the interpreter named on the command's first line.
-
-Core reads archives, not directories. A Text-Fabric bundle directory (what
-``corpora convert`` writes) is staged as a ZIP of its ``.tf`` files first, so
-a freshly converted bundle can be validated and browsed without packaging it.
-"""
+"""Stage corpus archives and read Context-Fabric views through Core."""
 
 from __future__ import annotations
 
@@ -29,8 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from corpora_cli.epub_runtime import _executable
-from corpora_cli.validator_install import validator_path
+from corpora_cli.validation.runtime import discover_validator, validator_path
 
 VIEWS = ("manifest", "index", "sections", "content", "node", "versions")
 
@@ -78,15 +61,6 @@ class Staged:
 
     path: Path
     name: str
-
-
-def discover_validator() -> Path | None:
-    """Return core's ``corpora-validate`` command when it can run."""
-    command = _executable("CORPORA_VALIDATE_BIN", "corpora-validate")
-    if command or os.environ.get("CORPORA_VALIDATE_BIN"):
-        return command
-    managed = validator_path()
-    return managed if managed.is_file() and os.access(managed, os.X_OK) else None
 
 
 def _shebang_interpreter(script: Path) -> Path | None:
@@ -158,7 +132,7 @@ def _last_json(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _run(argv: list[str | Path], label: str) -> dict[str, Any]:
+def run_json(argv: list[str | Path], label: str) -> dict[str, Any]:
     completed = subprocess.run(  # noqa: S603 - argv is built from resolved paths
         [str(part) for part in argv],
         stdin=subprocess.DEVNULL,
@@ -178,15 +152,6 @@ def _run(argv: list[str | Path], label: str) -> dict[str, Any]:
     raise CoreFailureError(f"{label} exited with status {completed.returncode}{tail}")
 
 
-def validate(target: Path) -> dict[str, Any]:
-    """Validate an archive or bundle directory with core and return its verdict."""
-    validator = discover_validator()
-    if validator is None:
-        raise CoreUnavailableError("The validation tool (corpora-validate) is not installed.")
-    with staged(target) as archive:
-        return _run([validator, archive.path, "--name", archive.name], "corpora-validate")
-
-
 def read(target: Path, view: str, **params: Any) -> dict[str, Any]:
     """Read one Context-Fabric view of an archive or bundle directory."""
     if view not in VIEWS:
@@ -199,7 +164,7 @@ def read(target: Path, view: str, **params: Any) -> dict[str, Any]:
         )
     cleaned = {key: value for key, value in params.items() if value is not None}
     with staged(target) as archive:
-        return _run(
+        return run_json(
             [python, "-c", _READ_WORKER, archive.path, view, json.dumps(cleaned)],
             "the corpora-core reader",
         )

@@ -18,8 +18,8 @@ import tempfile
 from importlib import metadata
 from pathlib import Path
 
-from corpora_cli.epub_runtime import _executable
-from corpora_cli.formats import EXTENSION_FORMATS
+from corpora_cli.conversion.formats import EXTENSION_FORMATS
+from corpora_cli.core_tools import find_executable
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 TUI_SOURCE = PACKAGE_DIR / "tui"
@@ -154,7 +154,7 @@ def run_ratatui() -> int:
     """Build the locked Rust POC once per source revision, or run an explicit binary."""
     env = tui_environment()
     if os.environ.get("CORPORA_RATATUI_BIN"):
-        binary = _executable("CORPORA_RATATUI_BIN", "corpora-ratatui")
+        binary = find_executable("CORPORA_RATATUI_BIN", "corpora-ratatui")
         if binary is None:
             raise ToolMissingError("CORPORA_RATATUI_BIN must point to an executable.")
     else:
@@ -202,7 +202,7 @@ def run_tui(renderer: str = "ratatui") -> int:
     """Run the terminal app in this terminal and return its exit status."""
     if renderer == "ratatui":
         return run_ratatui()
-    bun = _executable("CORPORA_BUN_BIN", "bun")
+    bun = find_executable("CORPORA_BUN_BIN", "bun")
     if bun is None:
         raise ToolMissingError(
             "the OpenTUI terminal app needs Bun (https://bun.sh): install `bun` on PATH "
@@ -216,7 +216,7 @@ def run_tui(renderer: str = "ratatui") -> int:
 
 
 def _rex() -> Path:
-    rex = _executable("CORPORA_REX_BIN", "rex")
+    rex = find_executable("CORPORA_REX_BIN", "rex")
     if rex is None:
         raise ToolMissingError(
             "this command drives Rex (https://www.superlogical.com/rex): `rex` is not on PATH."
