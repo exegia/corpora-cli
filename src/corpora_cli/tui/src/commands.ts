@@ -121,13 +121,16 @@ export function sectionRows(index: Record<string, unknown> | null): Section[] {
   return rows;
 }
 
+export function recordValue(value: unknown): string {
+  if (value === true) return "pass";
+  if (value === false) return "FAIL";
+  return value === null ? "n/a" : String(value);
+}
+
 /** `name: value` lines of a flat record, for stats, checks and features. */
 export function recordLines(record: unknown): string[] {
   if (!record || typeof record !== "object") return [];
-  return Object.entries(record as Record<string, unknown>).map(([name, value]) => {
-    const shown = value === true ? "pass" : value === false ? "FAIL" : value === null ? "n/a" : String(value);
-    return `${name}: ${shown}`;
-  });
+  return Object.entries(record).map(([name, value]) => `${name}: ${recordValue(value)}`);
 }
 
 export function sidecarError(error: { code?: string; message?: string; staging_path?: string }): string {

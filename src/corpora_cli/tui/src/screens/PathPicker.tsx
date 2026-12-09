@@ -17,7 +17,7 @@ export function PathPicker(props: { paths: Paths }) {
       </View>
       <Field label="Filter this folder" value={p.prefix} onChange={v => { p.prefix.set(v); p.page.set(0); }} placeholder="Part of a file or folder name" />
       <Each of={p.matches().slice(p.page() * pageSize, (p.page() + 1) * pageSize)} key={entry => entry.name}>
-        {entry => <Button class="self-start px-1 focus:bg-accent" onPress={() => {
+        {entry => <Button class="self-start px-1" onPress={() => {
           const path = p.directory().replace(/\/+$/, "") + "/" + entry().name;
           if (entry().folder) p.visitFolder(path); else p.choosePath(path);
         }}><Text>{entry().folder ? entry().name + "/" : entry().name}</Text></Button>}

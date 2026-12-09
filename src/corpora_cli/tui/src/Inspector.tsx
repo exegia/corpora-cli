@@ -1,53 +1,58 @@
-// The inspector beside the main panel: details of what the screen has selected.
-import { If, Text, View, windowSize } from "./widgets";
-import { recordLines, resolvePath } from "./commands";
-import { Lines } from "./components";
+// Details of the current selection, beside or below the workspace.
+import { Each, If, Scroll, Text, View, windowSize } from "./widgets";
+import { resolvePath } from "./commands";
 import { formatSize } from "./environment";
+import { DetailSection, ValidationDetails } from "./InspectorDetails";
 import { compact, railWidth } from "./layout";
 import type { Store } from "./store";
 
-export function Inspector(props: { app: Store }) {
-  const app = props.app;
+function InspectorBody({ app }: { app: Store }) {
   const { screen, source, failure, running } = app;
-  return (
-    <View class="border border-border focus-within:border-primary bg-muted" style={{width: compact() ? "100%" : Math.max(27, Math.floor((windowSize().width - railWidth() - 3) * 0.40))}}>
-      <View class="border-b border-border px-2 py-1 flex-row items-center">
-        <Text class="flex-1 font-bold text-foreground">{`INSPECTOR • ${({convert:"FILE",queue:failure() ? "RECOVERY" : "JOB",jobs:"OUTPUT",validate:"VALIDATION",browse:"NODE"})[screen()]}`}</Text>
-        <Text class="text-secondary">{screen() === "queue" ? failure() ? "[FAILED]" : running() ? "[RUNNING]" : "" : screen() === "convert" && source() ? "[SELECTED]" : ""}</Text>
-      </View>
-      <View class="p-3 gap-2">
-        <Text class="text-muted-foreground">{screen() === "convert" ? "SELECTED SOURCE" : screen() === "queue" ? "ACTIVE TARGET" : "DATASET"}</Text>
-        <Text class="text-foreground">{screen() === "convert" ? source() || "Select a source file." : screen() === "queue" ? app.runTarget() || "—" : screen() === "jobs" ? app.selectedResult()?.path || "—" : app.corpus() || "—"}</Text>
-        <If when={screen() === "convert" && source()}>
-          <Text class="text-muted-foreground">{resolvePath(source(), app.env)}</Text>
-          <Text class="border-t border-border pt-2 text-muted-foreground">METADATA</Text>
-          <Text class="text-foreground">{`Format:    ${source().split(".").pop()?.toUpperCase() || "—"}`}</Text>
-          <If when={app.selectedFile()}>{(file) => <Text class="text-foreground">{`Size:      ${formatSize(file().size)}`}</Text>}</If>
-          <Text class="text-foreground">Target:    Text-Fabric (.tf)</Text>
-          <Text class="text-muted-foreground">DESTINATION</Text><Text class="text-foreground">{app.destination()}</Text>
-        </If>
-        <If when={screen() === "queue" && app.attempt()}>
-          <Text class="text-muted-foreground">{failure() ? "RECOVERY" : "CURRENT STAGE"}</Text>
-          <Text class="text-foreground">{failure() || app.phase() || (running() ? "Starting" : "Finished")}</Text>
-          <If when={failure()}><Text class="text-muted-foreground">Retry reuses the source, output and job settings.</Text></If>
-        </If>
-        <If when={screen() === "browse" && app.node().length}><Lines title="TF FEATURES" lines={app.node} /></If>
-        <If when={screen() === "validate" && app.verdict()}><Lines title="DIAGNOSTICS" lines={() => (app.verdict()?.reasons as string[]) || []} /></If>
-        <If when={screen() === "jobs" ? app.selectedResult() : undefined}>{(row) => <View class="gap-1">
-          <Text class="font-bold">{`Conversion: ${row().outcome}`}</Text>
-          <Text>{`${row().remote ? "Reopened" : "Finished"}: ${row().time}`}</Text>
-          <If when={row().source}><Text>{row().source}</Text></If>
-          <If when={row().job}><Text>{`Job: ${row().job}`}</Text></If>
-          <If when={row().outcome !== "succeeded"}><Text class="text-destructive">{`${row().stage || "Conversion"}: ${row().reason || "No failure reason recorded."}`}</Text></If>
-          <If when={row().remote && row().outcome !== "succeeded"}><Text>Retry requires the original local inputs.</Text></If>
-          <If when={row().receipt}><Lines title="Saved job" lines={() => recordLines(row().receipt)} /></If>
-          <If when={row().validation}>{(v) => <View>
-            <Text>{`Validation: ${v().error || (v().valid ? "valid" : "invalid")}`}</Text>
-            <Lines title="Reasons" lines={() => (v().reasons as string[]) || []} />
-            <Lines title="Checks" lines={() => recordLines(v().checks)} />
-          </View>}</If>
-        </View>}</If>
-      </View>
+  return <box paddingX={1} paddingY={1} rowGap={1} flexShrink={0}>
+    <DetailSection title={screen() === "convert" ? "Selected source" : screen() === "queue" ? "Active target" : "Dataset"}>
+      <Text class="text-foreground">{screen() === "convert" ? source() || "Select a source file."
+        : screen() === "queue" ? app.runTarget() || "—"
+        : screen() === "jobs" ? app.selectedResult()?.path || "—" : app.corpus() || "—"}</Text>
+      <If when={screen() === "convert" && source()}>
+        <Text class="text-muted-foreground">{resolvePath(source(), app.env)}</Text>
+      </If>
+    </DetailSection>
+    <If when={screen() === "convert" && source()}>
+      <DetailSection title="Metadata">
+        <Text>{`Format   ${source().split(".").pop()?.toUpperCase() || "—"}`}</Text>
+        <If when={app.selectedFile()}>{file => <Text>{`Size     ${formatSize(file().size)}`}</Text>}</If>
+        <Text>Target   Text-Fabric (.tf)</Text>
+      </DetailSection>
+      <DetailSection title="Destination"><Text>{app.destination()}</Text></DetailSection>
+    </If>
+    <If when={screen() === "queue" && app.attempt()}>
+      <DetailSection title={failure() ? "Recovery" : "Current stage"}>
+        <Text class={failure() ? "text-destructive" : "text-foreground"}>{failure() || app.phase() || (running() ? "Starting" : "Finished")}</Text>
+        <If when={failure()}><Text class="text-muted-foreground">Retry reuses the source, output and job settings.</Text></If>
+      </DetailSection>
+    </If>
+    <If when={screen() === "browse" && app.node().length}>
+      <DetailSection title="TF features">
+        <Each of={app.node()} key="index">{line => <Text>{line()}</Text>}</Each>
+      </DetailSection>
+    </If>
+    <If when={screen() === "validate" ? app.verdict() : null}>{v => <ValidationDetails result={v()} />}</If>
+  </box>;
+}
+
+export function Inspector({ app }: { app: Store }) {
+  const title = () => ({ convert: "File", queue: app.failure() ? "Recovery" : "Job",
+    jobs: "Output", validate: "Validation", browse: "Node" })[app.screen()];
+  const status = () => app.screen() === "queue" ? app.failure() ? "Failed" : app.running() ? "Running" : ""
+    : app.screen() === "convert" && app.source() ? "Selected" : "";
+  return <View class="border border-border focus-within:border-primary"
+    style={{ width: compact() ? "100%" : Math.max(27, Math.floor((windowSize().width - railWidth() - 3) * 0.40)) }}>
+    <View class="border-b border-border px-1 flex-row gap-1">
+      <Text class="flex-1 font-bold text-foreground">{`${title()} inspector`}</Text>
+      <If when={status()}><Text class={app.failure() && app.screen() === "queue" ? "text-destructive" : "text-secondary"}>{status()}</Text></If>
     </View>
-  );
+    <If when={compact()} else={<Scroll><InspectorBody app={app} /></Scroll>}>
+      <InspectorBody app={app} />
+    </If>
+  </View>;
 }

@@ -20,8 +20,6 @@ export function ValidateScreen(props: { app: Store }) {
           <View class="gap-2">
             <If when={result().valid === true}><Text class="font-bold text-foreground">[✓] Corpus is valid</Text></If>
             <If when={result().valid !== true}><Text class="bg-destructive text-background font-bold">[!] Corpus validation failed</Text></If>
-            <Lines title="Reasons" lines={() => ((result().reasons ?? []) as unknown[]).map(String)} />
-            <Lines title="Checks" lines={() => recordLines(result().checks)} />
             <Lines title="Stats" lines={() => recordLines(result().stats)} />
           </View>
         )}

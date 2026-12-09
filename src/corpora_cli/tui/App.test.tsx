@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { Renderable, TextRenderable } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "./App";
+import { colorScheme, setColorScheme } from "./src/reactivity";
 import { createStore } from "./src/store";
 import {
   convertArgs,
@@ -77,7 +78,7 @@ const fakes = {
       const entries = args[2].endsWith("Books/")
         ? [{ name: "Alpha.epub", folder: false }, { name: "Beta.epub", folder: false }]
         : [{ name: "Books", folder: true }, { name: "Alpha.epub", folder: false }, { name: "paper.pdf", folder: false }];
-      return { code: 0, stdout: JSON.stringify({ entries }), stderr: "" };
+      return { code: 0, stdout: JSON.stringify({ directory: "/work", parent: "/", entries }), stderr: "" };
     }
     if (args[0] === "validate") {
       if (args[1] === "broken-tf") {
@@ -353,6 +354,37 @@ test("compact Import anchors a three-row prompt above the footer", async () => {
 
 });
 
+test("light Import paints the entire path strip gray while editing", async () => {
+  const previous = colorScheme();
+  setColorScheme("light");
+  try {
+    const app = await openFaked();
+    const selector = "label:Source file or folder";
+    const input = app.layout(selector)!;
+    function checkStrip(text: string, foreground: number[]) {
+      const rows = app.captureSpans().lines.slice(input.y - 1, input.y + 2);
+      const content = rows[1].spans.find(span => span.text.includes(text));
+      expect(content?.fg.toInts().slice(0, 3)).toEqual(foreground);
+      for (const row of rows) {
+        let x = 0;
+        for (const span of row.spans) {
+          const start = x;
+          x += span.width;
+          if (start < input.x + input.width && x > input.x) {
+            expect(span.bg.toInts().slice(0, 3)).toEqual([232, 232, 232]);
+          }
+        }
+      }
+    }
+    checkStrip("Type a file", [102, 102, 102]);
+    await app.type(selector, "manual.epub");
+    expect(app.renderer.currentFocusedRenderable).toBe(input);
+    checkStrip("manual.epub", [28, 27, 27]);
+  } finally {
+    setColorScheme(previous);
+  }
+});
+
 test("source files occupy the contextual pane beside the path prompt", async () => {
   const app = await openFaked();
 
@@ -420,30 +452,57 @@ for (const width of [128, 97]) {
   });
 }
 
-test("Completed keeps a failed validation attached to its successful attempt", async () => {
-  const fixture = { ...fakes, run: (_command: string, args: string[]) => {
-    let data: Record<string, unknown> = {};
-    if (args[1] === "list") data = { rows: [
-      { id: "failure", source: "bad.epub", path: "bad-tf", outcome: "failed", job: "",
-        stage: "validating", reason: "Missing spine", request: { source: "bad.epub" } },
-      { id: "success", source: "good.epub", path: "good-tf", outcome: "succeeded", job: "" },
-    ] };
-    if (args[1] === "open") data = { path: "good-tf" };
-    if (args[0] === "validate") data = { valid: false, reasons: ["Missing feature"], checks: { loader: false } };
-    return { code: args[0] === "validate" ? 1 : 0, stdout: JSON.stringify(data), stderr: "" };
-  } };
-  const app = await openFaked(fixture);
+for (const [width, height] of [[128, 40], [80, 24]]) {
+  test(`Completed selects conversions and activates footer actions at ${width}×${height}`, async () => {
+    const fixture = { ...fakes, run: (_command: string, args: string[]) => {
+      let data: Record<string, unknown> = {};
+      if (args[1] === "list") data = { rows: [
+        { id: "failure", source: "bad.epub", path: "bad-tf", outcome: "failed", job: "",
+          stage: "validating", reason: "Missing spine", request: { source: "bad.epub" } },
+        { id: "success", source: "good.epub", path: "good-tf", outcome: "succeeded", job: "" },
+      ] };
+      if (args[1] === "open") data = { path: "good-tf" };
+      if (args[0] === "validate") data = { valid: false, reasons: ["Missing feature"], checks: { loader: false } };
+      return { code: args[0] === "validate" ? 1 : 0, stdout: JSON.stringify(data), stderr: "" };
+    } };
+    const app = await openFaked(fixture, width, height);
 
-  await app.press("Completed");
-  await app.waitFor("text:validating: Missing spine");
-  await app.press("label:good.epub");
-  await app.press("Validate");
-  await app.waitFor("text:[!] Corpus validation failed");
-  expect(app.texts()).toContain("Missing feature");
-  await app.press("← Completed");
-  await app.waitFor("text:Conversion: succeeded");
-  expect(app.texts()).toContain("Validate");
-});
+    await app.press("Completed");
+    await app.waitFor("text:validating: Missing spine");
+    expect(app.texts()).toContain("Conversions");
+    const statusColor = (label: string) => app.captureSpans().lines.flatMap(line => line.spans)
+      .find(span => span.text.includes(label))?.fg.toString();
+    expect(app.layout("Retry")).toBeDefined();
+    await app.keyboard.press("left");
+    for (let theme = 0; theme < 2; theme++) {
+      const failed = statusColor("✗ Failed");
+      expect(failed).toBeDefined();
+      await app.keyboard.press("down");
+      const succeeded = statusColor("✓ Succeeded");
+      expect(succeeded).toBeDefined();
+      expect(succeeded).not.toBe(failed);
+      await app.keyboard.press("up");
+      await app.keyboard.press("t");
+    }
+    await app.keyboard.press("down");
+    expect(app.renderer.currentFocusedRenderable?.id).toBe("label:good.epub");
+    expect(app.layout("Retry")).toBeUndefined();
+    const open = app.layout("Open dataset")!;
+    const validate = app.layout("Validate")!;
+    expect(open.y).toBe(validate.y);
+    expect(open.y).toBeGreaterThan(app.layout("Saved job ID")!.y);
+    expect(open.y + open.height).toBeLessThanOrEqual(height);
+    await app.mockMouse.click(open.x + 1, open.y + 1);
+    await app.waitFor("text:Load sections");
+    await app.press("← Completed");
+    await app.press("Validate");
+    await app.waitFor("text:[!] Corpus validation failed");
+    if (height >= 40) expect(app.texts()).toContain("Missing feature");
+    await app.press("← Completed");
+    await app.waitFor("text:✓ Succeeded");
+    expect(app.texts()).toContain("Validate");
+  });
+}
 
 test("arrows move between the main panel and selected source at both widths", async () => {
   for (const width of [97, 128]) {
@@ -459,5 +518,91 @@ test("arrows move between the main panel and selected source at both widths", as
     await app.keyboard.press("left");
     expect(app.renderer.currentFocusedRenderable?.id).toBe("label:paper.pdf");
     expect(app.texts()).toContain("[c] Convert 1 selected");
+  }
+});
+
+test("light Import renders readable colors as keyboard focus moves", async () => {
+  const previous = colorScheme();
+  setColorScheme("light");
+  try {
+    const app = await openFaked();
+    const key = app.keyboard.press;
+    function colors(text: string) {
+      const span = app.captureSpans().lines.flatMap(line => line.spans)
+        .find(span => span.text.trim() === text);
+      if (!span) throw new Error("Missing rendered text " + text + "\n" + app.texts());
+      return [span.fg, span.bg].map(color => "#" + color.toInts().slice(0, 3)
+        .map(channel => channel.toString(16).padStart(2, "0")).join(""));
+    }
+
+    await key("1");
+    await key("left");
+    expect(colors("[ ] Alpha.epub")).toEqual(["#1c1b1b", "#d9d0ff"]);
+    await key("enter");
+    expect(colors("[x] Alpha.epub")).toEqual(["#211e2a", "#d9d0ff"]);
+    await key("down");
+    expect(colors("[x] Alpha.epub")).toEqual(["#211e2a", "#f6f3f2"]);
+    expect(colors("[ ] paper.pdf")).toEqual(["#1c1b1b", "#d9d0ff"]);
+
+    await key("enter");
+    expect(colors("[x] Alpha.epub")).toEqual(["#211e2a", "#f6f3f2"]);
+    expect(colors("[x] paper.pdf")).toEqual(["#211e2a", "#d9d0ff"]);
+    await key("enter");
+    await key("up");
+    await key("enter");
+    await key("o");
+    await app.waitFor("text:Books/");
+    await app.type("label:Filter this folder", "");
+    await key("tab");
+    expect(colors("Books/")).toEqual(["#1c1b1b", "#d9d0ff"]);
+    await key("tab");
+    expect(colors("Books/")).toEqual(["#1c1b1b", "#acceef"]);
+    expect(colors("Alpha.epub")).toEqual(["#1c1b1b", "#d9d0ff"]);
+    await app.press("label:Close browser");
+
+    await app.type("label:Source file or folder", "Books/");
+    await app.waitFor("text:› Alpha.epub");
+    expect(colors("› Alpha.epub")).toEqual(["#ffffff", "#2371b3"]);
+    await key("down");
+    expect(colors("Alpha.epub")).toEqual(["#1c1b1b", "#ffffff"]);
+    expect(colors("› Beta.epub")).toEqual(["#ffffff", "#2371b3"]);
+  } finally {
+    setColorScheme(previous);
+  }
+});
+
+test("validation inspector renders each check outcome on the workspace background", async () => {
+  const initialTheme = colorScheme();
+  const fixture = { ...fakes, run: (command: string, args: string[]) =>
+    args[0] === "validate"
+      ? { code: 1, stderr: "", stdout: JSON.stringify({ valid: false, reasons: ["Missing otype.tf"],
+          checks: { archive: true, loader: false, schema: null } }) }
+      : fakes.run(command, args) };
+  try {
+    for (const [width, height] of [[80, 24], [128, 40]]) {
+      const app = await openFaked(fixture, width, height);
+      await app.press("Completed");
+      await app.press("Validate by path");
+      await app.type("label:Corpus", "edition-tf");
+      await app.press("Validate");
+      if (width === 80) {
+        for (let i = 0; i < 30; i++) await app.mockMouse.scroll(45, 15, "down");
+      }
+      for (const theme of ["dark", "light"] as const) {
+        setColorScheme(theme);
+        await app.renderOnce();
+        const spans = app.captureSpans().lines.flatMap(line => line.spans);
+        const workspace = spans.find(span => span.text.includes("TUI vtest"))!;
+        const colors = ["archive: pass", "loader: FAIL", "schema: n/a"].map(label => {
+          const span = spans.find(span => span.text.includes(label))!;
+          expect(span.bg.toString()).toBe(workspace.bg.toString());
+          return span.fg.toString();
+        });
+        expect(new Set(colors).size).toBe(3);
+        expect(app.texts()).toContain("Missing otype.tf");
+      }
+    }
+  } finally {
+    setColorScheme(initialTheme);
   }
 });

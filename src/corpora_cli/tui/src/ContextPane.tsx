@@ -1,7 +1,7 @@
 // The active workspace's sources, conversion queue, completed attempts or sections.
 import { Button, Each, If, Scroll, Text, View, type ViewRef, windowSize } from "./widgets";
 import { cleanup } from "./reactivity";
-import { Field } from "./components";
+import { ConversionStatus, Field } from "./components";
 import { formatSize } from "./environment";
 import { compact, railWidth } from "./layout";
 import type { Store } from "./store";
@@ -11,6 +11,7 @@ type Row = {
   text: string;
   label?: string;
   detail?: string;
+  outcome?: string;
   selected: boolean;
   activate: () => void;
   followFocus?: boolean;
@@ -31,7 +32,7 @@ export function createContextPane(app: Store) {
       case "jobs":
         return app.results().map(row => ({
           id: row.id, text: (row.source || row.path || row.job).split("/").pop() || row.id,
-          detail: row.outcome.toUpperCase(), selected: row.id === app.resultId(),
+          outcome: row.outcome, selected: row.id === app.resultId(),
           followFocus: true, activate: () => app.selectResult(row),
         }));
       case "browse":
@@ -64,7 +65,7 @@ export function createContextPane(app: Store) {
 
 export function ContextPane(props: { app: Store; pane: ReturnType<typeof createContextPane>; enterContent: () => void }) {
   const { app, pane } = props;
-  const title = () => ({ convert: "In this folder", queue: "Conversions", jobs: "Attempts", browse: "Hierarchy", validate: "" })[app.screen()];
+  const title = () => ({ convert: "In this folder", queue: "Conversions", jobs: "Conversions", browse: "Hierarchy", validate: "" })[app.screen()];
   return <View
     class="border border-border focus-within:border-primary"
     style={{ width: compact() ? Math.min(22, Math.floor(windowSize().width * 0.3)) : railWidth() }}
@@ -82,6 +83,7 @@ export function ContextPane(props: { app: Store; pane: ReturnType<typeof createC
       <Each of={pane.rows()} key={(row) => row.id}>
         {(row, index) => {
           const id = row().id;
+          const selected = () => app.screen() === "convert" ? app.selected().includes(id) : row().selected;
           cleanup(() => pane.refs.delete(id));
           return (
             <View
@@ -101,11 +103,12 @@ export function ContextPane(props: { app: Store; pane: ReturnType<typeof createC
                 ref={node => pane.refs.set(id, node)}
                 onPress={() => row().activate()}
                 accessibilityLabel={row().label || row().text}
-                selected={row().selected}
+                selected={selected()}
                 disabled={(app.screen() === "jobs" || app.screen() === "browse") && app.busy()}
-                class="px-1 hover:bg-muted focus:bg-accent selected:bg-pane-selection"
+                class={app.screen() === "convert" ? "px-1 selected:bg-muted" : "px-1 hover:bg-muted focus:bg-accent selected:bg-pane-selection"}
               >
-                <Text class={row().selected ? "text-pane-selection-foreground" : "text-foreground"}>{row().text}</Text>
+                <Text class={selected() ? "text-pane-selection-foreground" : "text-foreground"}>{row().text}</Text>
+                <If when={row().outcome}>{outcome => <ConversionStatus outcome={outcome()} />}</If>
                 <If when={row().detail}>
                   <Text class={row().selected ? "text-pane-selection-foreground" : "text-muted"}>{row().detail}</Text>
                 </If>

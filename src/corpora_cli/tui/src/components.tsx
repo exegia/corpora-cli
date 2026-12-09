@@ -139,10 +139,24 @@ export function Lines(props: { title: string; lines: () => string[] }) {
 }
 
 /** Keep the prompt visible as a three-row strip in the terminal grid. */
-export function Prompt(props: { children: JSX.Element }) {
-  return <View class="bg-prompt">
+export function Prompt(props: { children: JSX.Element; background?: string }) {
+  return <View class={`bg-${props.background ?? "prompt"}`}>
     <Text>{" "}</Text>
     <View class="flex-row items-center">{props.children}</View>
     <Text>{" "}</Text>
   </View>;
+}
+
+function conversionStatus(outcome: string) {
+  switch (outcome) {
+    case "succeeded": return { label: "✓ Succeeded", style: "bg-background text-success font-bold" };
+    case "failed": return { label: "✗ Failed", style: "bg-background text-destructive font-bold" };
+    case "cancelled": return { label: "− Cancelled", style: "bg-background text-secondary font-bold" };
+    default: return { label: outcome, style: "bg-background text-foreground" };
+  }
+}
+
+export function ConversionStatus(props: { outcome: string }) {
+  const status = () => conversionStatus(props.outcome);
+  return <Text class={status().style}>{status().label}</Text>;
 }

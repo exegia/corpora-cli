@@ -15,6 +15,7 @@ type Widget = {
   onPress?: () => void;
 };
 type Editor = Widget & {
+  background?: string;
   value: string; placeholder?: string; onChange: (event: { value: string }) => void;
   onBlur?: () => void; onSubmit?: () => void; onEditKey?: (key: string) => boolean;
 };
@@ -172,7 +173,7 @@ export function Input(props: Editor) {
     node.on("blurred", () => props.onBlur?.());
   }} flexGrow={1} minWidth={1} value={props.value} placeholder={props.placeholder}
     textColor={color("foreground")} focusedTextColor={color("foreground")}
-    backgroundColor={color("prompt")} focusedBackgroundColor={color("prompt")}
+    backgroundColor={color(props.background ?? "prompt")} focusedBackgroundColor={color(props.background ?? "prompt")}
     onInput={value => { if (!props.disabled && value !== props.value) props.onChange({value}); }} onSubmit={() => props.onSubmit?.()} />;
 }
 

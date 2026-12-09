@@ -66,7 +66,7 @@ export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void
           <If when={screen() === "browse"}>
             <BrowseScreen app={app} />
           </If>
-          <If when={compact() && screen() !== "convert"}><Inspector app={app} /></If>
+          <If when={compact() && screen() !== "convert" && screen() !== "jobs"}><Inspector app={app} /></If>
         </View>
       </Scroll>
       <If when={screen() === "convert" && !paths.pickerOpen()}>

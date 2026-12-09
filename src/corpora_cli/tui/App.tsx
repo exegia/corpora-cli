@@ -5,7 +5,7 @@ import { titleFrames } from "./src/scramble";
 import { ScreenTab } from "./src/components";
 import { Inspector } from "./src/Inspector";
 import { compact, headerPath } from "./src/layout";
-import { SavedJobPrompt } from "./src/screens/JobsScreen";
+import { JobActions, SavedJobPrompt } from "./src/screens/JobsScreen";
 import { MainPanel } from "./src/MainPanel";
 import { ContextPane, createContextPane } from "./src/ContextPane";
 import { createStore, type Screen, type Store } from "./src/store";
@@ -117,12 +117,12 @@ export function App(props: { store?: Store } = {}) {
           <ContextPane app={app} pane={sidebar} enterContent={focusContent} />
         </If>
         <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
-        <If when={!compact() && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
+        <If when={!compact() && screen() !== "jobs" && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
           <Inspector app={app} />
         </If>
       </View>
 
-      <If when={screen() === "jobs"}><SavedJobPrompt app={app} /></If>
+      <If when={screen() === "jobs"}><SavedJobPrompt app={app} /><JobActions app={app} /></If>
       <If when={app.helpOpen()}>
         <View class="border border-border px-2">
           <Text class="text-secondary">KEYBOARD SHORTCUTS</Text>

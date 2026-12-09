@@ -2,6 +2,7 @@
 import { Button, Each, If, Input, Text, View } from "../widgets";
 import { defaultOutput, resolvePath } from "../commands";
 import { Field, Option, paneHint, Prompt } from "../components";
+import { colorScheme } from "../reactivity";
 import { compact } from "../layout";
 import type { Store } from "../store";
 import { PathPicker } from "./PathPicker";
@@ -80,6 +81,7 @@ export function ConvertScreen(props: { app: Store }) {
 export function PathPrompt(props: { app: Store }) {
   const { paths } = props.app;
   const { suggestions, highlighted } = paths;
+  const background = () => colorScheme() === "light" ? "import-prompt" : "prompt";
   return (
     <View class="px-3">
       <If when={suggestions().length > 0}>
@@ -89,15 +91,16 @@ export function PathPrompt(props: { app: Store }) {
             key={(entry) => entry.name}
           >
             {(entry) => (
-              <Text class={suggestions()[highlighted()]?.name === entry().name ? "bg-completion px-2" : "px-2"}>
+              <Text class={suggestions()[highlighted()]?.name === entry().name ? "bg-completion text-completion-foreground px-2" : "px-2"}>
                 {`${suggestions()[highlighted()]?.name === entry().name ? "› " : "  "}${entry().name}${entry().folder ? "/" : ""}`}
               </Text>
             )}
           </Each>
         </View>
       </If>
-      <Prompt>
+      <Prompt background={background()}>
         <Input
+          background={background()}
           accessibilityLabel="Source file or folder"
           value={paths.draft()}
           placeholder="  Type a file or folder path…"
