@@ -44,6 +44,14 @@ def log(tmp_path, monkeypatch) -> Path:
 
 
 class TestTui:
+    def test_default_rust_renderer_uses_same_cli(self, log, tmp_path, monkeypatch):
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(_tool(tmp_path / "corpora-ratatui")))
+        monkeypatch.chdir(tmp_path)
+        assert cli.main(["tui"]) == 0
+        recorded = _log(log)
+        assert Path(recorded["cwd_env"]).resolve() == tmp_path.resolve()
+        assert recorded["path_head"] == str(workspace.corpora_command().parent)
+
     def test_file_browser_lists_supported_regular_sources(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         names = sorted(f"Read{suffix.upper()}" for suffix in cli.EXTENSION_FORMATS)
@@ -74,7 +82,7 @@ class TestTui:
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
         monkeypatch.chdir(tmp_path)
 
-        assert cli.main(["tui"]) == 0
+        assert cli.main(["tui", "--renderer", "opentui"]) == 0
 
         recorded = _log(log)
         app = Path(recorded["cwd"])
@@ -85,7 +93,7 @@ class TestTui:
         assert (app / "bun.lock").is_file()
         assert (app / "src" / "commands.ts").is_file()
         assert not (app / "node_modules").exists()  # developer dependencies weren't copied
-        assert cli.main(["tui"]) == 0
+        assert cli.main(["tui", "--renderer", "opentui"]) == 0
         assert log.read_text().count("argv:\tinstall\t--frozen-lockfile") == 1
         # It is told where it was started, and finds this corpora first.
         assert Path(recorded["cwd_env"]).resolve() == tmp_path.resolve()
@@ -94,15 +102,15 @@ class TestTui:
     def test_the_apps_exit_status_is_the_commands(self, log, tmp_path, monkeypatch):
         monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
-        assert cli.main(["tui"]) == 0
+        assert cli.main(["tui", "--renderer", "opentui"]) == 0
         monkeypatch.setenv("FAKE_TOOL_EXIT", "3")
 
-        assert cli.main(["tui"]) == 3
+        assert cli.main(["tui", "--renderer", "opentui"]) == 3
 
     def test_without_bun_it_exits_2_and_says_what_to_install(self, log, monkeypatch, capsys):
         monkeypatch.setenv("CORPORA_BUN_BIN", "/nonexistent/bun")
 
-        assert cli.main(["tui"]) == 2
+        assert cli.main(["tui", "--renderer", "opentui"]) == 2
 
         assert "bun.sh" in capsys.readouterr().err
 
@@ -110,10 +118,10 @@ class TestTui:
         monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
         monkeypatch.setenv("FAKE_TOOL_EXIT", "1")
-        assert cli.main(["tui"]) == 1
+        assert cli.main(["tui", "--renderer", "opentui"]) == 1
         assert list((tmp_path / "app").iterdir()) == []
         monkeypatch.delenv("FAKE_TOOL_EXIT")
-        assert cli.main(["tui"]) == 0
+        assert cli.main(["tui", "--renderer", "opentui"]) == 0
 
 
 class TestRex:

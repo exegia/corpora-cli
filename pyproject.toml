@@ -34,6 +34,7 @@ pattern = "^(?P<version>\\d+\\.\\d+\\.\\d+)"
 [tool.hatch.build.targets.wheel]
 packages = ["src/corpora_cli"]
 exclude = [
+    "src/corpora_cli/ratatui/target",
     "src/corpora_cli/tui/node_modules",
     "src/corpora_cli/tui/.*",
     "src/corpora_cli/tui/**/*.test.ts*",

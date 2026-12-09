@@ -1,9 +1,7 @@
-"""Launchers for the OpenTUI terminal app and the Rex pane scripts.
+"""Launch the Ratatui POC, OpenTUI baseline, and optional Rex panes.
 
-Neither tool is bundled or required: `corpora tui` needs ``bun`` and
-`corpora rex` needs ``rex`` and a Rex session, and each says so with exit 2
-when it is missing. The app and the scripts themselves ship in this package
-(`corpora_cli/tui`, `corpora_cli/rex`).
+The Python package carries renderer sources. Cargo builds the native renderer
+on first use; Bun runs the OpenTUI baseline. Rex is discovered separately.
 """
 
 from __future__ import annotations
@@ -153,8 +151,48 @@ def tui_environment() -> dict[str, str]:
     return env
 
 
-def run_tui() -> int:
+def run_ratatui() -> int:
+    """Build the locked Rust POC once per source revision, or run an explicit binary."""
+    env = tui_environment()
+    if os.environ.get("CORPORA_RATATUI_BIN"):
+        binary = _executable("CORPORA_RATATUI_BIN", "corpora-ratatui")
+        if binary is None:
+            raise ToolMissingError("CORPORA_RATATUI_BIN must point to an executable.")
+    else:
+        crate = PACKAGE_DIR / "ratatui"
+        digest = hashlib.sha256(f"{sys.platform}-{platform.machine()}".encode())
+        for path in sorted(
+            [
+                crate / "Cargo.toml",
+                crate / "Cargo.lock",
+                *(p for p in (crate / "src").rglob("*") if p.is_file()),
+            ]
+        ):
+            digest.update(path.relative_to(crate).as_posix().encode() + b"\0" + path.read_bytes())
+        target = tui_workdir().resolve() / "ratatui" / digest.hexdigest()[:24]
+        binary = (
+            target / "release" / ("corpora-ratatui.exe" if os.name == "nt" else "corpora-ratatui")
+        )
+        if not binary.is_file():
+            cargo = shutil.which("cargo")
+            if not cargo:
+                raise ToolMissingError(
+                    "the Ratatui POC needs Cargo for its first build, or set CORPORA_RATATUI_BIN."
+                )
+            result = subprocess.run(
+                [cargo, "build", "--release", "--locked", "--target-dir", str(target)],
+                cwd=crate,
+                stdout=sys.stderr,
+            )
+            if result.returncode:
+                return result.returncode
+    return subprocess.call([str(binary)], env=env)
+
+
+def run_tui(renderer: str = "ratatui") -> int:
     """Run the terminal app in this terminal and return its exit status."""
+    if renderer == "ratatui":
+        return run_ratatui()
     bun = _executable("CORPORA_BUN_BIN", "bun")
     if bun is None:
         raise ToolMissingError(

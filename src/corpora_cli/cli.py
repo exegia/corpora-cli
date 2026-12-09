@@ -862,14 +862,23 @@ def tui_list_sources(directory: Path) -> None:
     typer.echo(json.dumps(result))
 
 
+class TuiRenderer(StrEnum):
+    RATATUI = "ratatui"
+    OPENTUI = "opentui"
+
+
 @app.command()
-def tui() -> None:
+def tui(
+    renderer: Annotated[
+        TuiRenderer, typer.Option(help="Terminal renderer.", envvar="CORPORA_TUI_RENDERER")
+    ] = TuiRenderer.RATATUI,
+) -> None:
     """Open the terminal app: convert, validate and browse corpora interactively.
 
-    The OpenTUI app ships with this package. Install Bun to run it.
+    Ratatui uses Cargo for its first build. The OpenTUI baseline uses Bun.
     """
     with _optional_tool():
-        raise typer.Exit(workspace.run_tui())
+        raise typer.Exit(workspace.run_tui(renderer))
 
 
 @rex_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})

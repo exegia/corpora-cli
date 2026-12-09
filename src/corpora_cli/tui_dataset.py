@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
@@ -81,6 +82,52 @@ class ExportedPages:
                     self.locations[node] = (doc["member"], element["source_byte"], False)
                     self.excerpts[node] = (root, element["reading_start"], element["reading_end"])
 
+    def web_preview(self, node):
+        """Render passive chapter markup keyed by Core's retained source positions."""
+        root, _, _ = self.excerpts[node]
+        member = self.locations[root][0]
+        if not self.locations[root][2]:
+            raise ValueError("Select an EPUB chapter to open WebKit.")
+        positions = {self.locations[n][1]: n for n, (r, _, _) in self.excerpts.items() if r == root}
+        with zipfile.ZipFile(self.source) as archive:
+            raw = archive.read(member)
+        # Emit only reading markup. Source scripts, URLs, attributes and styles
+        # never reach the webview or its native message handler.
+        parser = expat.ParserCreate(namespace_separator=" ")
+        output = []
+        stack = []
+        passive = set(
+            "p div span h1 h2 h3 h4 h5 h6 em strong b i u sup sub blockquote "
+            "section article ol ul li br pre code table tbody tr td th".split()
+        )
+
+        def start(name, _attrs):
+            tag = name.rsplit(" ", 1)[-1]
+            mapped = positions.get(parser.CurrentByteIndex)
+            visible = tag == "body" or (stack and stack[-1] is not None)
+            if not visible or tag in {"script", "style", "svg", "math", "iframe", "object"}:
+                stack.append(None)
+                return
+            tag = tag if tag in passive else "div" if tag == "body" else "span"
+            marker = f' data-tf-node="{int(mapped)}"' if mapped is not None else ""
+            output.append(f"<{tag}{marker}>")
+            stack.append(tag)
+
+        def end(_name):
+            tag = stack.pop()
+            if tag and tag != "br":
+                output.append(f"</{tag}>")
+
+        def characters(text):
+            if stack and stack[-1] is not None:
+                output.append(html.escape(text))
+
+        parser.StartElementHandler = start
+        parser.EndElementHandler = end
+        parser.CharacterDataHandler = characters
+        parser.Parse(raw, True)
+        return {"html": "".join(output), "title": member}
+
     def detail(self, node):
         warning = ""
         try:
@@ -136,4 +183,17 @@ def serve(path: Path):
         pages = ExportedPages(path, manifest, staged.path)
         for line in sys.stdin:
             request = json.loads(line)
-            print(json.dumps(pages.page(request["node"], request.get("offset", 0))), flush=True)
+            if request.get("webPreview"):
+                try:
+                    reply = pages.web_preview(request["node"])
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    expat.ExpatError,
+                    zipfile.BadZipFile,
+                ) as error:
+                    reply = {"error": str(error)}
+            else:
+                reply = pages.page(request["node"], request.get("offset", 0))
+            print(json.dumps(reply), flush=True)

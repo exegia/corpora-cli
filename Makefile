@@ -48,7 +48,7 @@ ci: style audit install test pytest ## Everything the PR check job runs
 TUI_APP := src/corpora_cli/tui
 TUI_CWD ?= $(CURDIR)
 
-tui: ## Run the installed OpenTUI entry point
+tui: ## Run the default Ratatui entry point on this POC branch
 	uv run corpora tui
 
 .PHONY: tui-deps
@@ -61,8 +61,9 @@ tui-dev: tui-deps ## Run OpenTUI from source with hot reload (TUI_CWD=)
 tui-check: tui-deps ## Type-check the terminal app
 	cd $(TUI_APP) && bun run check
 
-tui-test: tui-check ## Type-check and test the terminal app
+tui-test: tui-check ## Test the OpenTUI baseline and Ratatui port
 	cd $(TUI_APP) && bun run test
+	cargo test --locked --manifest-path src/corpora_cli/ratatui/Cargo.toml
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they
