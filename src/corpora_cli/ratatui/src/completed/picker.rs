@@ -58,24 +58,40 @@ impl CorpusPicker {
             return;
         }
         let path = resolve(&self.path.value).to_string_lossy().into_owned();
+        let install = self.result.as_ref().is_some_and(needs_validator);
         let pane = self.in_pane;
         let (tx, rx) = mpsc::channel();
         self.validation = Some(rx);
-        self.status = "Validating dataset…".into();
+        self.status = if install {
+            "Installing validator…"
+        } else {
+            "Validating dataset…"
+        }
+        .into();
         thread::spawn(move || {
-            let data = if pane {
-                run(&[
-                    "rex", "run", "--where", "below", "--label", "validate", "validate", &path,
-                ])
-                .and_then(|r| {
-                    r["exit_code"]
-                        .as_i64()
-                        .map(|code| json!({"valid":code == 0}))
-                        .ok_or_else(|| "Rex returned no validation exit status".to_owned())
-                })
-            } else {
-                validate(&path)
-            };
+            let data = (|| {
+                if install {
+                    install_validator()?;
+                }
+                if pane {
+                    if run(&["tui-validator"])?["available"] == false {
+                        return Ok(
+                            json!({"code":"core_unavailable","error":"The validation tool is not installed."}),
+                        );
+                    }
+                    run(&[
+                        "rex", "run", "--where", "below", "--label", "validate", "validate", &path,
+                    ])
+                    .and_then(|r| {
+                        r["exit_code"]
+                            .as_i64()
+                            .map(|code| json!({"valid":code == 0}))
+                            .ok_or_else(|| "Rex returned no validation exit status".to_owned())
+                    })
+                } else {
+                    validate(&path)
+                }
+            })();
             let _ = tx.send(data);
         });
         self.result_scroll.offset = 0;
@@ -169,7 +185,14 @@ impl CorpusPicker {
         }
         if self.result.is_some() {
             match key.code {
-                KeyCode::Char('o') => self.browse(),
+                KeyCode::Enter | KeyCode::Char('i' | 'I')
+                    if self.result.as_ref().is_some_and(needs_validator) =>
+                {
+                    self.submit()
+                }
+                KeyCode::Char('o') if !self.result.as_ref().is_some_and(needs_validator) => {
+                    self.browse()
+                }
                 KeyCode::Up => {
                     self.result_scroll.step(-1);
                 }
@@ -222,7 +245,7 @@ impl CorpusPicker {
             self.result = None;
             self.input_focus = true;
         } else if self.action_area.contains(point) {
-            if self.result.is_some() {
+            if self.result.is_some() && !self.result.as_ref().is_some_and(needs_validator) {
                 self.browse();
             } else {
                 self.submit();
@@ -268,7 +291,15 @@ impl CorpusPicker {
             let mut lines = vec![];
             validation_lines(&mut lines, data, light);
             self.result_scroll.render(frame, list, lines);
-            frame.render_widget(Paragraph::new("[o] Open dataset   Enter Edit path"), action);
+            if needs_validator(data) {
+                if self.busy() {
+                    self.action_area = Rect::default();
+                } else {
+                    self.action_area = install_prompt(frame, action, light);
+                }
+            } else {
+                frame.render_widget(Paragraph::new("[o] Open dataset   Enter Edit path"), action);
+            }
         } else {
             frame.render_widget(
                 Paragraph::new(self.directory.display().to_string()),
