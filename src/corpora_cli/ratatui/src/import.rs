@@ -25,9 +25,9 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-struct Entry {
-    name: String,
-    folder: bool,
+pub(crate) struct Entry {
+    pub name: String,
+    pub folder: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -102,9 +102,14 @@ enum Event {
     RetryRejected(String),
 }
 
-fn list_entries(directory: &Path) -> Result<Vec<Entry>, String> {
-    let output = Command::new("corpora")
-        .args(["tui-list-sources", "--"])
+pub(crate) fn list_entries(directory: &Path, corpora: bool) -> Result<Vec<Entry>, String> {
+    let mut cmd = Command::new("corpora");
+    cmd.arg("tui-list-sources");
+    if corpora {
+        cmd.arg("--corpora");
+    }
+    let output = cmd
+        .arg("--")
         .arg(directory)
         .output()
         .map_err(|e| e.to_string())?;
@@ -524,7 +529,7 @@ impl Import {
         let id = self.listing;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let rows = list_entries(&dir);
+            let rows = list_entries(&dir, false);
             let _ = tx.send(Event::Listing(id, dir, rows));
         });
     }

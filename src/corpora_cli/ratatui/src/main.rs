@@ -60,6 +60,8 @@ pub enum Action {
 }
 
 struct App {
+    picker: Option<completed::picker::CorpusPicker>,
+    validate_hit: Rect,
     tab: Tab,
     import: import::Import,
     completed: completed::Completed,
@@ -76,6 +78,8 @@ struct App {
 impl App {
     fn new() -> Self {
         Self {
+            picker: None,
+            validate_hit: Rect::default(),
             tab: Tab::Import,
             import: import::Import::new(),
             completed: completed::Completed::new(),
@@ -110,17 +114,22 @@ impl App {
         }
     }
     fn busy(&self) -> bool {
-        self.import.busy()
+        self.picker.as_ref().is_some_and(|p| p.busy())
+            || self.import.busy()
             || self.completed.busy()
             || self.browser.as_ref().is_some_and(|b| b.busy())
     }
     fn tick(&mut self) -> bool {
-        let mut changed = self.import.busy() || self.completed.busy();
+        let picker_busy = self.picker.as_ref().is_some_and(|p| p.busy());
+        if let Some(p) = &mut self.picker {
+            p.tick();
+        }
+        let mut changed = picker_busy || self.import.busy() || self.completed.busy();
         let next = self.import.tick();
         for row in self.import.unsaved.drain(..) {
             self.completed.remember_unsaved(row);
         }
-        if let Some(tab) = next {
+        if let Some(tab) = next.filter(|_| self.picker.is_none()) {
             self.select(tab)
         }
         if let Some(action) = self.completed.tick() {
@@ -153,6 +162,16 @@ impl App {
                 return true;
             }
             return false;
+        }
+        if key.code == KeyCode::F(4) {
+            self.toggle_picker();
+            return true;
+        }
+        if let Some(p) = &mut self.picker {
+            if p.key(key) {
+                self.picker = None;
+            }
+            return true;
         }
         if self.help {
             self.help = false;
@@ -224,7 +243,23 @@ impl App {
         }
         true
     }
+    fn toggle_picker(&mut self) {
+        if self.picker.take().is_none() {
+            self.picker = Some(completed::picker::CorpusPicker::new());
+        }
+    }
     fn mouse(&mut self, mouse: event::MouseEvent) {
+        if mouse.kind == MouseEventKind::Down(event::MouseButton::Left)
+            && self.validate_hit.contains((mouse.column, mouse.row).into())
+        {
+            self.toggle_picker();
+            return;
+        }
+        if let Some(p) = &mut self.picker {
+            p.mouse(mouse);
+            return;
+        }
+
         if self.help {
             self.help = false;
             return;
@@ -329,8 +364,10 @@ impl App {
             f.render_widget(Paragraph::new(format!(" {label}")).style(style), hit);
             x += width;
         }
-        if self.help {
-            f.render_widget(Paragraph::new("1 Import   2 Queue   3 Completed\nt Theme    Ctrl+C Quit\n\nUse the controls shown in each panel.\nPress any key to close.")
+        if let Some(p) = &mut self.picker {
+            p.draw(f, body, self.light);
+        } else if self.help {
+            f.render_widget(Paragraph::new("1 Import   2 Queue   3 Completed\nF4 Validate a corpus…    t Theme    Ctrl+C Quit\n\nUse the controls shown in each panel.\nPress any key to close.")
                 .block(Block::bordered().border_style(border).title(" Keyboard ")), body);
         } else if let Some(browser) = &mut self.browser {
             browser.draw(f, body, self.light);
@@ -340,13 +377,28 @@ impl App {
             self.import
                 .draw(f, body, self.tab == Tab::Queue, self.light);
         }
+        let label = if self.picker.is_some() {
+            "[F4] Back"
+        } else {
+            "[F4] Validate a corpus…"
+        };
+        let [help, button] = Layout::horizontal([
+            Constraint::Min(0),
+            Constraint::Length(label.chars().count() as u16),
+        ])
+        .areas(footer);
+        self.validate_hit = button;
+        f.render_widget(
+            Paragraph::new(label).style(Style::default().fg(accent)),
+            button,
+        );
         f.render_widget(
             Paragraph::new(if self.tabs_focused {
                 " ←/→ Switch tab   ↓ Enter section   [?] Help"
             } else {
                 " ↑ Tabs at top   [1–3] Tabs   [?] Help   [Ctrl+C] Quit"
             }),
-            footer,
+            help,
         );
     }
 }
@@ -370,6 +422,7 @@ fn run() -> io::Result<()> {
         match event {
             Event::Key(key) if !app.key(key) => break,
             Event::Mouse(mouse) if mouse.kind != MouseEventKind::Moved => app.mouse(mouse),
+            Event::Paste(text) if app.picker.is_some() => app.picker.as_mut().unwrap().paste(&text),
             Event::Paste(text) if app.editing() => {
                 if app.tab == Tab::Completed {
                     app.completed.paste(&text)
@@ -410,6 +463,38 @@ mod shell_tests {
         assert!(app.tabs_focused);
         app.key(key(KeyCode::Char('3')));
         assert!(app.tab == Tab::Completed);
+    }
+
+    #[test]
+    fn footer_and_f4_preserve_the_underlying_tab_and_selection() {
+        let mut app = App::new();
+        app.tab = Tab::Completed;
+        app.completed.remember_unsaved(
+            serde_json::json!({"id":"one","outcome":"succeeded","source":"selected.epub"}),
+        );
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| app.draw(f)).unwrap();
+        let hit = app.validate_hit;
+        app.mouse(event::MouseEvent {
+            kind: MouseEventKind::Down(event::MouseButton::Left),
+            column: hit.x + 1,
+            row: hit.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.picker.is_some());
+        app.picker.as_mut().unwrap().paste("bundle.zip");
+        app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(app.picker.is_none() && app.tab == Tab::Completed);
+        let frame = terminal.draw(|f| app.draw(f)).unwrap();
+        assert!(frame
+            .buffer
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+            .contains("selected.epub"));
+        app.key(KeyEvent::new(KeyCode::F(4), KeyModifiers::NONE));
+        assert!(app.picker.is_some());
     }
 
     #[test]

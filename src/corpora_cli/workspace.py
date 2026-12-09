@@ -111,17 +111,16 @@ def stage_tui(bun: Path) -> Path:
     return target
 
 
-def browse_sources(directory: Path) -> dict:
+def browse_sources(directory: Path, *, corpora: bool = False) -> dict:
     """List one directory for the terminal picker without traversing its children."""
+    extensions = {".zip", ".corpus"} if corpora else EXTENSION_FORMATS
     directory = directory.resolve(strict=True)
     entries = []
     with os.scandir(directory) as children:
         for child in children:
             try:
                 folder = child.is_dir()
-                if folder or (
-                    Path(child.name).suffix.lower() in EXTENSION_FORMATS and child.is_file()
-                ):
+                if folder or (Path(child.name).suffix.lower() in extensions and child.is_file()):
                     entries.append({"name": child.name, "folder": folder})
             except OSError:
                 continue

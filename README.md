@@ -270,7 +270,7 @@ Toggle one or more files in **Import**, paste a source path, or press **o** to o
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. **Validate by path** accepts a bundle directory, TF ZIP or .corpus archive. Enter a saved job ID and press **Enter** to check progress. Choose **Download bundle** to save the full ZIP to a new filename. Downloads verify the size and
+with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. Click **Validate a corpus…** in the footer or press **F4** to choose a bundle directory, TF ZIP or `.corpus` archive, or paste its path. **Back** returns to your previous selection. Enter a saved job ID and press **Enter** to check progress. Choose **Download bundle** to save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 
 Press **[!]** beside a field or option to show what it does. In **Queue**, a red banner

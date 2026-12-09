@@ -54,7 +54,7 @@ export function JobActions(props: { app: Store }) {
     <If when={app.selectedResult()?.request && app.selectedResult()?.outcome !== "succeeded"}>
       <JobAction title="Retry" busy={app.busy} onPress={app.retryResult} />
     </If>
-    <JobAction title="Validate by path" busy={app.busy} onPress={app.otherCorpus} />
+
     <If when={app.lookupId().trim()}>
       <JobAction title="Download bundle" busy={app.busy} onPress={app.downloadJob} />
     </If>

@@ -75,6 +75,11 @@ class TestTui:
             "parent": str(tmp_path.resolve()),
             "entries": [{"name": "Volumes", "folder": True}, {"name": "a.EPUB", "folder": False}],
         }
+        (folder / "edition.ZIP").touch()
+        (folder / "book.corpus").touch()
+        assert cli.main(["tui-list-sources", "--corpora", "--", str(folder)]) == 0
+        entries = json.loads(capsys.readouterr().out)["entries"]
+        assert [entry["name"] for entry in entries] == ["Volumes", "book.corpus", "edition.ZIP"]
         assert cli.main(["tui-list-sources", "--", str(folder / "missing")]) == 2
 
     def test_runs_the_staged_app_on_the_terminal_target(self, log, tmp_path, monkeypatch):

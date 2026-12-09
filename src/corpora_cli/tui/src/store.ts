@@ -310,10 +310,12 @@ export function createStore(runtime = { environment, run, runLines }) {
     }
   }
 
+  const corpusPaths = createPaths(env, signal(""), setCorpus, path => listSources(path, runtime.run, true));
   function otherCorpus() {
     scoped.set(false);
     setCorpus("");
     navigate("validate");
+    corpusPaths.openPicker();
   }
 
   async function saveVerdict(value: Record<string, unknown>, id = scoped() ? resultId() : "") {
@@ -326,6 +328,7 @@ export function createStore(runtime = { environment, run, runLines }) {
   function validate() {
     if (busy()) return;
     if (corpus().trim() === "") return finish("Name a corpus: a bundle directory or an archive.", true);
+    corpusPaths.pickerOpen.set(false);
     verdict.set(null);
     if (!scoped() && usePane()) {
       const args = inRexPane(validateArgs(corpus(), env), "validate");
@@ -436,7 +439,7 @@ export function createStore(runtime = { environment, run, runLines }) {
     screen, busy, status, failed, filterOpen, helpOpen, phase, attempt, failure, running, runTarget,
     stages, stageNumber, showLog, filter, selected, pending, previewSource, queuedPreview, batchCount, results, usePane,
     source, output, repair, optionsOpen, lookupId, isEpub, saveJob, jobId, archive, log,
-    corpus, setCorpus, resultId, selectResult: (row: HistoryRow) => { if (!busy()) selectResult(row); }, selectedResult, historyWarning, scoped, sectionBrowser, openResult, retryResult, otherCorpus, verdict, sections, nodeTypes, passages, passagesOf, node,
+    corpus, setCorpus, resultId, selectResult: (row: HistoryRow) => { if (!busy()) selectResult(row); }, selectedResult, historyWarning, scoped, sectionBrowser, openResult, retryResult, otherCorpus, corpusPaths, newSession: () => createStore(runtime), verdict, sections, nodeTypes, passages, passagesOf, node,
     context, destination, selectedFile, heading, shortcuts,
     finish, retry, convert, validate, browse, open, inspect, checkJob, downloadJob, navigate, toggleFile, toggleTheme,
   };

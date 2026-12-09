@@ -1,4 +1,5 @@
 //! Completed conversions use the same local history, owner checks and Core commands as OpenTUI.
+pub(crate) mod picker;
 use crate::Action;
 use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
@@ -96,8 +97,6 @@ enum Operation {
     Browse(String),
     BrowsePath(String),
     ValidateSelected(String, Option<String>),
-    ValidatePath(String),
-    ValidateInPane(String),
     Lookup(String),
     Download { job: String, path: String },
 }
@@ -108,7 +107,7 @@ enum Reply {
     LookedUp(Value),
     Downloaded(Value),
     Validated {
-        id: Option<String>,
+        id: String,
         data: Value,
         warning: Option<String>,
     },
@@ -140,30 +139,8 @@ impl Operation {
                 } else {
                     None
                 };
-                Ok(Reply::Validated {
-                    id: Some(id),
-                    data,
-                    warning,
-                })
+                Ok(Reply::Validated { id, data, warning })
             }
-            Self::ValidateInPane(path) => {
-                let result = run(&[
-                    "rex", "run", "--where", "below", "--label", "validate", "validate", &path,
-                ])?;
-                let code = result["exit_code"]
-                    .as_i64()
-                    .ok_or("Rex returned no validation exit status")?;
-                Ok(Reply::Validated {
-                    id: None,
-                    data: json!({"valid": code == 0}),
-                    warning: None,
-                })
-            }
-            Self::ValidatePath(path) => validate(&path).map(|data| Reply::Validated {
-                id: None,
-                data,
-                warning: None,
-            }),
         }
     }
 }
@@ -191,7 +168,7 @@ enum Control {
 
 impl Control {
     fn footer(self) -> bool {
-        matches!(self, Self::Open | Self::Retry | Self::Path | Self::Download)
+        matches!(self, Self::Open | Self::Retry | Self::Download)
     }
 
     fn label(self) -> &'static str {
@@ -293,8 +270,6 @@ pub struct Completed {
     last_footer: Option<Control>,
     job: String,
     status: String,
-    other_verdict: Option<(String, Value)>,
-    validate_in_pane: bool,
     editor: Option<Editor>,
     reply: Option<Receiver<Result<Reply, String>>>,
     hits: Vec<(Rect, Control)>,
@@ -315,8 +290,6 @@ impl Completed {
             last_footer: None,
             job: String::new(),
             status: String::new(),
-            other_verdict: None,
-            validate_in_pane: false,
             editor: None,
             reply: None,
             hits: Vec::new(),
@@ -412,17 +385,8 @@ impl Completed {
             }
             Ok(Reply::Validated { id, data, warning }) => {
                 self.status = verdict(&data);
-                if let Some(id) = id {
-                    if let Some(row) = self.rows.iter_mut().find(|r| string(r, "id") == id) {
-                        row["validation"] = data;
-                    }
-                } else {
-                    let path = self
-                        .other_verdict
-                        .take()
-                        .map(|(p, _)| p)
-                        .unwrap_or_default();
-                    self.other_verdict = Some((path, data));
+                if let Some(row) = self.rows.iter_mut().find(|r| string(r, "id") == id) {
+                    row["validation"] = data;
                 }
                 if let Some(warning) = warning {
                     self.status.push_str(&format!(" · History: {warning}"));
@@ -442,7 +406,6 @@ impl Completed {
             .row()
             .map(|r| string(r, "job").to_owned())
             .unwrap_or_default();
-        self.other_verdict = None;
         self.details_scroll.offset = 0;
         self.inspector_scroll.offset = 0;
     }
@@ -467,17 +430,17 @@ impl Completed {
         if self.can_validate() {
             controls.push(Control::Open);
         }
-        if self.retryable() && self.other_verdict.is_none() {
+        if self.retryable() {
             controls.push(Control::Retry);
         }
-        controls.push(Control::Path);
+
         if !self.job.is_empty() {
             controls.push(Control::Download);
         }
         controls
     }
     fn can_validate(&self) -> bool {
-        self.succeeded() || self.other_verdict.is_some()
+        self.succeeded()
     }
 
     pub fn at_top(&self) -> bool {
@@ -617,20 +580,6 @@ impl Completed {
             .row()
             .map(|r| string(r, "id").to_owned())
             .unwrap_or_default();
-        if let Some((path, _)) = &self.other_verdict {
-            match control {
-                Control::Open => {
-                    self.start(Operation::BrowsePath(path.clone()), "Opening dataset…");
-                    return None;
-                }
-                Control::Validate => {
-                    self.start(Operation::ValidatePath(path.clone()), "Validating dataset…");
-                    return None;
-                }
-                Control::Retry => return None,
-                _ => {}
-            }
-        }
         let local = self
             .row()
             .filter(|r| self.unsaved_ids.contains(string(r, "id")))
@@ -646,9 +595,7 @@ impl Completed {
             ),
             Control::Retry if self.retryable() => return Some(Action::Retry(self.row()?.clone())),
             Control::Lookup => self.editor = Some(Editor::new(control, self.job.clone())),
-            Control::Path | Control::Download => {
-                self.editor = Some(Editor::new(control, String::new()))
-            }
+            Control::Download => self.editor = Some(Editor::new(control, String::new())),
             _ => {}
         }
         None
@@ -663,15 +610,6 @@ impl Completed {
             Control::Lookup => {
                 self.job = text.to_owned();
                 self.start(Operation::Lookup(self.job.clone()), "Checking job…");
-            }
-            Control::Path => {
-                let path = resolve(text).to_string_lossy().into_owned();
-                self.other_verdict = Some((path.clone(), Value::Null));
-                if self.validate_in_pane {
-                    self.start(Operation::ValidateInPane(path), "Validating in a Rex pane…");
-                } else {
-                    self.start(Operation::ValidatePath(path), "Validating dataset…");
-                }
             }
             Control::Download => self.start(
                 Operation::Download {
@@ -693,9 +631,6 @@ impl Completed {
     pub fn key(&mut self, key: KeyEvent) -> Option<Action> {
         if let Some(editor) = self.editor.as_mut() {
             match key.code {
-                KeyCode::F(2) if editor.control == Control::Path && in_rex() => {
-                    self.validate_in_pane = !self.validate_in_pane
-                }
                 KeyCode::Esc => self.editor = None,
                 KeyCode::Enter => {
                     let editor = self.editor.take().unwrap();
@@ -726,13 +661,11 @@ impl Completed {
             KeyCode::PageUp => self.scroll_current(-8),
             KeyCode::Enter => return self.activate(self.focus),
             KeyCode::Char('v') => return self.activate(Control::Validate),
-            KeyCode::Char('p') => return self.activate(Control::Path),
             KeyCode::Char('j') => return self.activate(Control::Lookup),
             KeyCode::Char('d') if !self.job.is_empty() => return self.activate(Control::Download),
             KeyCode::Char('r') => return self.activate(Control::Retry),
             KeyCode::Char('o') => return self.activate(Control::Open),
             KeyCode::Esc => {
-                self.other_verdict = None;
                 self.details_scroll.offset = 0;
                 self.inspector_scroll.offset = 0;
                 self.focus = Control::Rows;
@@ -853,7 +786,7 @@ impl Completed {
         let inner = details.inner(center);
         frame.render_widget(details, center);
         let mut body_rect = inner;
-        if (self.succeeded() || self.other_verdict.is_some()) && inner.height > 0 {
+        if self.succeeded() && inner.height > 0 {
             let validate = Rect::new(inner.x, inner.y, inner.width.min(22), 1);
             self.button(frame, validate, Control::Validate, accent);
             body_rect.y += 1;
@@ -861,10 +794,7 @@ impl Completed {
         }
         let mut lines = Vec::new();
         let mut inspection = Vec::new();
-        if let Some((name, result)) = &self.other_verdict {
-            lines.push(Line::from(format!("Dataset: {name}")));
-            validation_lines(&mut inspection, result, light);
-        } else if let Some(row) = self.row() {
+        if let Some(row) = self.row() {
             lines.push(outcome(row, light));
             for (key, label) in [
                 ("path", "Dataset"),
@@ -914,13 +844,6 @@ impl Completed {
 
         let editing = self.editor.as_ref();
         let label = match editing {
-            Some(e) if e.control == Control::Path && in_rex() => {
-                if self.validate_in_pane {
-                    "Validate by path · F2 Rex pane: on"
-                } else {
-                    "Validate by path · F2 Rex pane: off"
-                }
-            }
             Some(e) => e.control.label(),
             None => "Saved job ID · Enter to look up",
         };
@@ -1142,13 +1065,7 @@ mod tests {
             screen.arrows(Down);
             assert_eq!(screen.focus, Control::Open);
             screen.arrows(Right);
-            assert_eq!(screen.focus, Control::Path);
-            screen.arrows(if width == 40 { Down } else { Right });
             assert_eq!(screen.focus, Control::Download);
-            if width == 40 {
-                screen.arrows(Up);
-                assert!(screen.focus.footer());
-            }
             screen.arrows(Up);
             assert_eq!(screen.focus, Control::Lookup);
             screen.arrows(Up);

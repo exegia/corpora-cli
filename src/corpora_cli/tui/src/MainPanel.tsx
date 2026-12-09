@@ -10,7 +10,7 @@ import { QueueScreen } from "./screens/QueueScreen";
 import { ValidateScreen } from "./screens/ValidateScreen";
 import type { Store } from "./store";
 
-export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void; sidebar: { present: () => boolean; focus: () => void } }) {
+export function MainPanel(props: { app: Store; back?: () => void; panelRef: (node: ViewRef) => void; sidebar: { present: () => boolean; focus: () => void } }) {
   const app = props.app;
   const { screen, failure, paths } = app;
   const halted = () => screen() === "queue" && Boolean(failure());
@@ -61,7 +61,7 @@ export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void
             <JobsScreen app={app} />
           </If>
           <If when={screen() === "validate"}>
-            <ValidateScreen app={app} />
+            <ValidateScreen app={app} back={props.back} />
           </If>
           <If when={screen() === "browse"}>
             <BrowseScreen app={app} />

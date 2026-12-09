@@ -3,10 +3,10 @@ import { Button, Each, If, Text, View } from "../widgets";
 import { Field } from "../components";
 import { pageSize, type Paths } from "../paths";
 
-export function PathPicker(props: { paths: Paths }) {
+export function PathPicker(props: { paths: Paths; corpus?: boolean }) {
   const p = props.paths;
   return <View class="border border-border px-3 py-2 gap-2 bg-browser">
-    <Button accessibilityLabel="Close browser" class="self-start" onPress={() => p.pickerOpen.set(false)}><Text class="text-muted-foreground">← Back to import</Text></Button>
+    <Button accessibilityLabel="Close browser" class="self-start" onPress={() => p.pickerOpen.set(false)}><Text class="text-muted-foreground">{props.corpus ? "Close picker" : "← Back to import"}</Text></Button>
     <Text class="text-muted-foreground">{p.directory()}</Text>
     <If when={p.pickerMessage()}><Text class="text-destructive">{p.pickerMessage()}</Text></If>
     <If when={p.loadingFolder()}><Text>Opening folder…</Text></If>

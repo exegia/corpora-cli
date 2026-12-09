@@ -63,6 +63,8 @@ export function Field(props: {
   value: () => string;
   onChange: (v: string) => void;
   placeholder: string;
+  autoFocus?: boolean;
+  onSubmit?: () => void;
   disabled?: boolean;
   hint?: string;
 }) {
@@ -75,6 +77,8 @@ export function Field(props: {
         </If>
       </View>
       <Input
+        ref={node => { if (props.autoFocus) queueMicrotask(() => node.focus()); }}
+        onSubmit={props.onSubmit}
         disabled={props.disabled}
         value={props.value()}
         onChange={({ value }) => props.onChange(value)}

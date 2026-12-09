@@ -48,16 +48,18 @@ function focusOrder(root: Renderable): Renderable[] {
   const items = control && root.focusable && !control.disabled && control.tabStop !== false ? [root] : [];
   return items.concat(root.getChildren().flatMap(focusOrder));
 }
-export function installNavigation(shortcuts: Record<string, () => void>) {
+export function installNavigation(shortcuts: Record<string, () => void>, enabled = () => true) {
   const renderer = useRenderer();
   const size = useTerminalDimensions();
   createEffect(() => setDimensions(size()));
   useKeyboard(event => {
+    if (!enabled()) return;
     const node = renderer.currentFocusedRenderable;
     const editor = node && editors.get(node);
     const key = event.name;
     if (event.ctrl || event.meta || event.super) return;
-    if (editor?.onEditKey?.(key)) {
+    if (key === "f4" && shortcuts.f4) { shortcuts.f4(); event.preventDefault(); }
+    else if (editor?.onEditKey?.(key)) {
       event.preventDefault();
     } else if (key === "tab") {
       const order = focusOrder(renderer.root);

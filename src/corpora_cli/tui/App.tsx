@@ -1,3 +1,4 @@
+import { useRenderer } from "@opentui/solid";
 import { onCleanup } from "solid-js";
 import { colorScheme, signal } from "./src/reactivity";
 import { Button, Each, If, Text, View, installNavigation, type ViewRef } from "./src/widgets";
@@ -28,10 +29,11 @@ function Brand() {
   );
 }
 
-function bindKeys(app: Store, activate: (screen: Screen) => void) {
+function bindKeys(app: Store, activate: (screen: Screen) => void, validateCorpus: () => void, enabled: () => boolean) {
   const { screen, busy, failure, paths } = app;
   installNavigation(
     {
+      f4: validateCorpus,
       "shift+/": () => app.helpOpen.set(!app.helpOpen()),
       v: () => {
         if (!busy() && screen() === "validate") app.validate();
@@ -55,15 +57,40 @@ function bindKeys(app: Store, activate: (screen: Screen) => void) {
       l: () => {
         if (screen() === "queue") app.showLog.set(!app.showLog());
       },
-    },
-
+    }, enabled,
   );
 }
 
 export function App(props: { store?: Store } = {}) {
   const app = props.store ?? createStore();
+  const renderer = useRenderer();
+  const validation = signal<Store | undefined>(undefined);
+  let previousFocus: typeof renderer.currentFocusedRenderable;
+  function showValidation() {
+    if (validation()) return;
+    previousFocus = renderer.currentFocusedRenderable;
+    previousFocus?.blur();
+    const session = app.newSession();
+    session.otherCorpus();
+    validation.set(session);
+  }
+  function back() {
+    validation.set(undefined);
+    if (previousFocus && !previousFocus.isDestroyed) previousFocus.focus();
+  }
+  return <box flexGrow={1}>
+    <box flexGrow={1} visible={!validation()}>
+      <Workspace app={app} enabled={() => !validation()} validateCorpus={showValidation} />
+    </box>
+    <If when={validation()}>{session => <Workspace app={session()} back={back}
+      enabled={() => !!validation()} validateCorpus={back} />}</If>
+  </box>;
+}
+
+function Workspace(props: { app: Store; back?: () => void; validateCorpus: () => void; enabled: () => boolean }) {
+  const app = props.app;
   const { env, screen, failure } = app;
-  bindKeys(app, activatePane);
+  bindKeys(app, activatePane, props.validateCorpus, props.enabled);
   const panes = [
     { name: "convert", title: "Import" },
     { name: "queue", title: "Queue" },
@@ -77,6 +104,7 @@ export function App(props: { store?: Store } = {}) {
   const sidebar = createContextPane(app);
   const focusContent = () => panel?.focus();
   function activatePane(name: Screen) {
+    if (props.back) return;
     app.navigate(name);
     if (screen() === name) setTimeout(() => panel?.focus(), 0);
   }
@@ -95,7 +123,7 @@ export function App(props: { store?: Store } = {}) {
           {`TUI${env.version ? ` v${env.version}` : ""} [${headerPath(env.cwd || ".", env.version.length)}]`}
         </Text>
       </View>
-      <View class="border border-border focus-within:border-primary">
+      <If when={!props.back}><View class="border border-border focus-within:border-primary">
         <View class="flex-row">
           <Each of={panes} key={(pane) => pane.name}>
             {(pane, index) => (
@@ -114,13 +142,14 @@ export function App(props: { store?: Store } = {}) {
           </Each>
         </View>
       </View>
+      </If>
       <View class="flex-1 flex-row">
         <If when={datasetOpen()}><DatasetScreen app={app} /></If>
         <If when={!datasetOpen()}>
           <If when={sidebar.present()}>
             <ContextPane app={app} pane={sidebar} enterContent={focusContent} />
           </If>
-          <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
+          <MainPanel app={app} back={props.back} panelRef={panelRef} sidebar={sidebar} />
           <If when={!compact() && screen() !== "jobs" && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
             <Inspector app={app} />
           </If>
@@ -131,7 +160,7 @@ export function App(props: { store?: Store } = {}) {
       <If when={app.helpOpen()}>
         <View class="border border-border px-2">
           <Text class="text-secondary">KEYBOARD SHORTCUTS</Text>
-          <Text class="text-muted">←/→ Tabs   Enter Open   ← List   ↑/↓ Choose   → Content   Tab / Shift+Tab Move   t Theme   ? Close</Text>
+          <Text class="text-muted">←/→ Tabs   Enter Open   ← List   ↑/↓ Choose   → Content   Tab / Shift+Tab Move   F4 Validate a corpus…   t Theme   ? Close</Text>
           <Text class="text-foreground">{app.shortcuts().join("   ")}</Text>
         </View>
       </If>
@@ -149,6 +178,9 @@ export function App(props: { store?: Store } = {}) {
         >
           <Text class="flex-1 text-muted">Tab Move Enter Select ? Help</Text>
         </If>
+        <Button accessibilityLabel={props.back ? "Back to workspace" : "Validate a corpus…"} onPress={props.validateCorpus}>
+          <Text class="text-primary">{props.back ? "[F4] Back" : "[F4] Validate a corpus…"}</Text>
+        </Button>
         <If when={!compact() && (app.running() || app.results().length > 0)}>
           <Text class="text-muted">{`JOBS: ${app.running() ? 1 : 0} active · ${app.results().length} completed`}</Text>
         </If>

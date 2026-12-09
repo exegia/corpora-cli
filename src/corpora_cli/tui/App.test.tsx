@@ -79,6 +79,7 @@ const fakes = {
       return { code: 0, stdout: JSON.stringify(payload), stderr: "" };
     }
     if (args[0] === "tui-list-sources") {
+      if (args.includes("--corpora")) return { code: 0, stderr: "", stdout: JSON.stringify({ directory: "/work", parent: "/", entries: [{ name: "saved.corpus", folder: false }] }) };
       const entries = args[2].endsWith("Books/")
         ? [{ name: "Alpha.epub", folder: false }, { name: "Beta.epub", folder: false }]
         : [{ name: "Books", folder: true }, { name: "Alpha.epub", folder: false }, { name: "paper.pdf", folder: false }];
@@ -139,6 +140,7 @@ async function openFaked(fixture: Fixture = fakes, width = 128, height = 48) {
   await renderOnce();
 
   function *descendants(root: Renderable): Generator<Renderable> {
+    if (!root.visible) return;
     yield root;
     for (const child of root.getChildren()) yield *descendants(child);
   }
@@ -156,7 +158,7 @@ async function openFaked(fixture: Fixture = fakes, width = 128, height = 48) {
     control.focus();
   }
   const keyboard = { async press(key: string) {
-    const codes: Record<string, string> = { tab: "TAB", escape: "ESCAPE", enter: "RETURN", left: "ARROW_LEFT",
+    const codes: Record<string, string> = { f4: "F4", tab: "TAB", escape: "ESCAPE", enter: "RETURN", left: "ARROW_LEFT",
       right: "ARROW_RIGHT", down: "ARROW_DOWN", up: "ARROW_UP" };
     mockInput.pressKey(codes[key] ?? key);
     await Bun.sleep(2);
@@ -197,8 +199,8 @@ test("workspace navigation exposes ad hoc validation and dataset browsing", asyn
   const app = await openFaked();
   expect(app.texts()).toContain("Source file or folder");
   await app.press("Completed");
-  await app.waitFor("text:Validate by path");
-  await app.press("Validate by path");
+  await app.waitFor("text:Validate a corpus…");
+  await app.press("Validate a corpus…");
   await app.waitFor("text:Corpus");
   expect(app.texts()).not.toContain("Source file or folder");
   await app.press("Browse sections →");
@@ -209,8 +211,8 @@ test("validating shows the verdict and the checks", async () => {
   const app = await openFaked();
 
   await app.press("Completed");
-  await app.waitFor("text:Validate by path");
-  await app.press("Validate by path");
+  await app.waitFor("text:Validate a corpus…");
+  await app.press("Validate a corpus…");
   await app.type("label:Corpus", "book-tf");
   await app.press("Validate");
   await app.waitFor("text:Validation: valid");
@@ -222,8 +224,8 @@ test("editing the corpus clears a failed verdict", async () => {
   const app = await openFaked();
 
   await app.press("Completed");
-  await app.waitFor("text:Validate by path");
-  await app.press("Validate by path");
+  await app.waitFor("text:Validate a corpus…");
+  await app.press("Validate a corpus…");
   await app.type("label:Corpus", "broken-tf");
   await app.press("Validate");
   await app.waitFor("text:[!] Corpus validation failed");
@@ -237,8 +239,8 @@ test("browsing lists sections, opens passages and inspects a node", async () => 
   const app = await openFaked();
 
   await app.press("Completed");
-  await app.waitFor("text:Validate by path");
-  await app.press("Validate by path");
+  await app.waitFor("text:Validate a corpus…");
+  await app.press("Validate a corpus…");
   await app.press("Browse sections →");
   await app.type("label:Corpus", "book-tf");
   await app.press("Load sections");
@@ -498,10 +500,18 @@ for (const [width, height] of [[128, 40], [80, 24]]) {
     await app.keyboard.press("down");
     expect(app.renderer.currentFocusedRenderable?.id).toBe("label:good.epub");
     expect(app.layout("Retry")).toBeUndefined();
+    await app.keyboard.press("f4");
+    await app.waitFor("label:Corpus");
+    await app.type("label:Corpus", "other.zip");
+    await app.press("Validate");
+    await app.waitFor("text:[!] Corpus validation failed");
+    await app.press("← Back");
+    expect(app.renderer.currentFocusedRenderable?.id).toBe("label:good.epub");
+    expect(app.texts()).toContain("✓ Succeeded");
     const open = app.layout("Open dataset")!;
     const validate = app.layout("Validate dataset")!;
     expect(validate.y).toBeLessThan(app.layout("Saved job ID")!.y);
-    expect(app.layout("Validate by path")!.y).toBe(open.y);
+    expect(app.layout("Validate a corpus…")!.y).toBeGreaterThan(open.y);
     expect(open.y).toBeGreaterThan(app.layout("Saved job ID")!.y);
     expect(open.y + open.height).toBeLessThanOrEqual(height);
     await app.mockMouse.click(open.x + 1, open.y + 1);
@@ -594,7 +604,7 @@ test("validation inspector renders each check outcome on the workspace backgroun
     for (const [width, height] of [[80, 24], [128, 40]]) {
       const app = await openFaked(fixture, width, height);
       await app.press("Completed");
-      await app.press("Validate by path");
+      await app.press("Validate a corpus…");
       await app.type("label:Corpus", "edition-tf");
       await app.press("Validate");
       if (width === 80) {
@@ -694,3 +704,27 @@ test.skipIf(!bible)("browse two original Bible pages and their TF headings from 
     expect(app.texts()).toContain("otype: element");
   });
 }, 30000);
+
+test("footer opens the archive picker and Back preserves the Import selection", async () => {
+  const validated: string[] = [];
+  const fixture = { ...fakes, run: (command: string, args: string[]) => {
+    if (args[0] === "validate") validated.push(args[1]);
+    return fakes.run(command, args);
+  }};
+  const app = await openFaked(fixture);
+  await app.press("label:paper.pdf");
+  const footer = app.layout("Validate a corpus…")!;
+  await app.mockMouse.click(footer.x + 2, footer.y);
+  await app.waitFor("text:saved.corpus");
+  await app.press("saved.corpus");
+  await app.press("Validate");
+  expect(validated).toEqual(["/work/saved.corpus"]);
+  await app.press("← Back");
+  expect(app.texts()).toContain("paper-tf");
+  await app.keyboard.press("f4");
+  await app.press("Use this folder");
+  await app.press("Validate");
+  expect(validated).toEqual(["/work/saved.corpus", "/work"]);
+  await app.keyboard.press("f4");
+  expect(app.texts()).toContain("paper-tf");
+});

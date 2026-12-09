@@ -6,8 +6,8 @@ import type { AppEnvironment } from "./environment";
 
 export type FolderEntry = { name: string; folder: boolean };
 
-export async function listSources(path: string, runCommand = run): Promise<{ directory: string; parent: string; entries: FolderEntry[] }> {
-  const result = await runCommand("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
+export async function listSources(path: string, runCommand = run, corpora = false): Promise<{ directory: string; parent: string; entries: FolderEntry[] }> {
+  const result = await runCommand("corpora", ["tui-list-sources", ...(corpora ? ["--corpora"] : []), "--", path], { timeoutMs: 10000 });
   if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot open this folder.");
   return JSON.parse(result.stdout);
 }
@@ -142,7 +142,7 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
   return {
     pickerOpen, directory, parentDirectory, prefix, page, pickerMessage, loadingFolder, matches,
     suggestions, highlighted, handleCompletionKey,
-    draft, resetDraft, dismissCompletion, leavePath, editPath, visitFolder, togglePath, choosePath,
+    draft, resetDraft, dismissCompletion, leavePath, editPath, visitFolder, openPicker, togglePath, choosePath,
   };
 }
 

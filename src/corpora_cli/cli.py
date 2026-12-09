@@ -852,10 +852,10 @@ def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> No
 
 
 @app.command("tui-list-sources", hidden=True)
-def tui_list_sources(directory: Path) -> None:
+def tui_list_sources(directory: Path, corpora: bool = False) -> None:
     """Return source picker entries for a local directory."""
     try:
-        result = workspace.browse_sources(directory)
+        result = workspace.browse_sources(directory, corpora=corpora)
     except (OSError, RuntimeError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(2) from exc
