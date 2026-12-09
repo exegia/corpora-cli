@@ -209,10 +209,14 @@ Checks that Text-Fabric and Context-Fabric can both load a corpus and agree
 about it. The check is corpora-core's `corpora-validate`, found through
 `CORPORA_VALIDATE_BIN` or on `PATH`.
 
-Use `corpora doc4cf validate-tei BUNDLE -o REPORT` for an offline feature
-coverage check. Use `markdown`, `site`, or `inventory` in place of
-`validate-tei` to export a reference or a JSON inventory. Install the
-isolated core worker on `PATH` or set `CORPORA_DOC4CF_BIN` to its executable.
+Use `corpora validate BUNDLE --tei-report REPORT` for an offline TEI feature
+coverage check. Add `--json` to print the verdict. A failed coverage check exits 1.
+For a dataset inventory, run `corpora explore BUNDLE -o INVENTORY`. Use
+`--report markdown` or `--report site` to export documentation. Model-assisted
+analysis requires `--report analyze` and an explicit `--model`.
+Use `corpora graph BUNDLE -o GRAPH` to generate the reference site with
+`diagram.html` and `knowledge_graph.json`. These reports use the separately
+installed Core worker on PATH or configured via `CORPORA_DOC4CF_BIN`.
 
 ```bash
 corpora validate book-tf           # a bundle directory from `corpora convert`
