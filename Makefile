@@ -63,7 +63,7 @@ tui-check: tui-deps ## Type-check the terminal app
 
 tui-test: tui-check ## Test the OpenTUI baseline and Ratatui port
 	cd $(TUI_APP) && bun run test
-	cargo test --locked --manifest-path src/corpora_cli/ratatui/Cargo.toml
+	cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they
