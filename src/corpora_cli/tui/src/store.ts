@@ -1,6 +1,6 @@
 // The app's state and what changes it: running `corpora` and reading its results.
-import { colorScheme, setColorScheme, signal } from "nsh";
-import { run, spawn } from "process";
+import { colorScheme, setColorScheme, signal } from "./reactivity";
+import { run, runLines } from "./process";
 import {
   convertArgs,
   defaultOutput,
@@ -17,7 +17,7 @@ import {
   validateArgs,
 } from "./commands";
 import { environment } from "./environment";
-import { createPaths } from "./paths";
+import { createPaths, listSources } from "./paths";
 
 const TEN_MINUTES = 600_000;
 
@@ -31,8 +31,8 @@ export type HistoryRow = {
 
 export type Screen = "convert" | "validate" | "browse" | "jobs" | "queue";
 
-export function createStore() {
-  const env = environment();
+export function createStore(runtime = { environment, run, runLines }) {
+  const env = runtime.environment();
   const screen = signal<Screen>("convert");
   const busy = signal(false);
   const status = signal("");
@@ -69,7 +69,7 @@ export function createStore() {
     lookupId.set(row.job);
   }
   async function history(action: string, value = "") {
-    const reply = await run("corpora", ["tui-history", action, value], { timeoutMs: TEN_MINUTES });
+    const reply = await runtime.run("corpora", ["tui-history", action, value], { timeoutMs: TEN_MINUTES });
     const result = readOutcome(reply.code, reply.stdout, reply.stderr);
     if (!result.ok || !result.data) throw new Error(result.message);
     return result.data;
@@ -132,7 +132,7 @@ export function createStore() {
     selected.set(value ? [value] : []); jobId.set("");
     if (!busy()) status.set("");
   }
-  const paths = createPaths(env, draft, pickSource);
+  const paths = createPaths(env, draft, pickSource, path => listSources(path, runtime.run));
 
   function finish(message: string, isFailure: boolean) {
     if (running()) {
@@ -149,7 +149,7 @@ export function createStore() {
     busy.set(true);
     status.set(`corpora ${args[0]}…`);
     try {
-      const result = await run("corpora", args, { timeoutMs: TEN_MINUTES });
+      const result = await runtime.run("corpora", args, { timeoutMs: TEN_MINUTES });
       const outcome = readOutcome(result.code, result.stdout, result.stderr);
       if (!outcome.ok || outcome.data === null) {
         if (args[0] === "validate") await saveVerdict({ error: outcome.message });
@@ -168,21 +168,13 @@ export function createStore() {
     busy.set(true);
     log.set([]);
     const printed: string[] = [];
-    try {
-      const child = spawn("corpora", args, { lines: true });
-      child.on("stdout", (line) => {
-        if (onLine) return onLine(line);
-        printed.push(line);
-        log.update((lines) => [...lines, line]);
-      });
-      child.on("stderr", (line) => log.update((lines) => [...lines.slice(-200), line]));
-      child.on("exit", (result) => {
-        if (result.error) return onError(result.error);
-        done(result.code ?? 1, printed);
-      });
-    } catch (error) {
-      onError(String((error as Error)?.message ?? error));
-    }
+    runtime.runLines("corpora", args, (line) => {
+      if (onLine) return onLine(line);
+      printed.push(line);
+      log.update((lines) => [...lines, line]);
+    }, (line) => log.update((lines) => [...lines.slice(-199), line]))
+      .then(code => done(code, printed))
+      .catch(error => onError(String(error?.message ?? error)));
   }
 
   function convert() {
@@ -429,7 +421,7 @@ export function createStore() {
     switch (screen()) {
       case "convert": return ["o      Browse files", "Space  Toggle file", ...(selected().length ? ["c      Convert → TF"] : []), "/      Filter"];
       case "queue": return failure() ? ["r      Retry job", "l      Toggle log"] : ["l      Toggle log"];
-      case "validate": return ["v      Check corpus", "3      Completed"];
+      case "validate": return ["v      Validate", "3      Completed"];
       default: return ["Tab    Switch control", "Enter  Inspect"];
     }
   };

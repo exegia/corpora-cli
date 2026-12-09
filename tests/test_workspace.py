@@ -1,6 +1,6 @@
-"""`corpora tui` and `corpora rex`: launching the optional NSH app and Rex scripts.
+"""`corpora tui` and `corpora rex`: launching the OpenTUI app and Rex scripts.
 
-NSH and Rex are stand-in scripts that record how they were called, so the
+Bun and Rex are stand-in scripts that record how they were called, so the
 tests pin the launch contract (arguments, environment, exit codes) without
 either tool installed.
 """
@@ -17,8 +17,9 @@ RECORDER = """#!/bin/sh
 {
   printf 'argv:'; for a in "$@"; do printf '\\t%s' "$a"; done; printf '\\n'
   printf 'cwd_env:%s\\n' "$CORPORA_TUI_CWD"
+  printf 'cwd:%s\\n' "$PWD"
   printf 'path_head:%s\\n' "${PATH%%:*}"
-} > "$FAKE_TOOL_LOG"
+} >> "$FAKE_TOOL_LOG"
 exit "${FAKE_TOOL_EXIT:-0}"
 """
 
@@ -69,42 +70,50 @@ class TestTui:
         assert cli.main(["tui-list-sources", "--", str(folder / "missing")]) == 2
 
     def test_runs_the_staged_app_on_the_terminal_target(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_NSH_BIN", str(_tool(tmp_path / "nsh")))
+        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
         monkeypatch.chdir(tmp_path)
 
         assert cli.main(["tui"]) == 0
 
         recorded = _log(log)
-        entry = tmp_path / "app" / "App.tsx"
-        assert recorded["argv"].split("\t")[1:] == ["run", str(entry), "--target", "tui"]
-        # The app's sources are copied out of the package, without build state.
-        assert entry.is_file()
-        assert (tmp_path / "app" / "nsh.json").is_file()
-        assert (tmp_path / "app" / "src" / "commands.ts").is_file()
-        assert not (tmp_path / "app" / ".nsh").exists()
+        app = Path(recorded["cwd"])
+        assert app.parent == (tmp_path / "app").resolve()
+        assert recorded["argv"].split("\t")[1:] == ["run", "start"]
+        assert (app / "App.tsx").is_file()
+        assert (app / "src" / "theme.json").is_file()
+        assert (app / "bun.lock").is_file()
+        assert (app / "src" / "commands.ts").is_file()
+        assert not (app / "node_modules").exists()  # developer dependencies weren't copied
+        assert cli.main(["tui"]) == 0
+        assert log.read_text().count("argv:\tinstall\t--frozen-lockfile") == 1
         # It is told where it was started, and finds this corpora first.
         assert Path(recorded["cwd_env"]).resolve() == tmp_path.resolve()
         assert recorded["path_head"] == str(workspace.corpora_command().parent)
 
     def test_the_apps_exit_status_is_the_commands(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_NSH_BIN", str(_tool(tmp_path / "nsh")))
+        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
         monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
+        assert cli.main(["tui"]) == 0
         monkeypatch.setenv("FAKE_TOOL_EXIT", "3")
 
         assert cli.main(["tui"]) == 3
 
-    def test_without_nsh_it_exits_2_and_says_what_to_install(self, log, monkeypatch, capsys):
-        monkeypatch.setenv("CORPORA_NSH_BIN", "/nonexistent/nsh")
+    def test_without_bun_it_exits_2_and_says_what_to_install(self, log, monkeypatch, capsys):
+        monkeypatch.setenv("CORPORA_BUN_BIN", "/nonexistent/bun")
 
         assert cli.main(["tui"]) == 2
 
-        assert "nsh.dev" in capsys.readouterr().err
+        assert "bun.sh" in capsys.readouterr().err
 
-    def test_the_app_may_only_run_corpora(self):
-        manifest = json.loads((workspace.TUI_SOURCE / "nsh.json").read_text())
-
-        assert manifest["capabilities"]["process"]["execute"] == ["corpora"]
+    def test_failed_install_can_be_retried(self, log, tmp_path, monkeypatch):
+        monkeypatch.setenv("CORPORA_BUN_BIN", str(_tool(tmp_path / "bun")))
+        monkeypatch.setenv("CORPORA_TUI_DIR", str(tmp_path / "app"))
+        monkeypatch.setenv("FAKE_TOOL_EXIT", "1")
+        assert cli.main(["tui"]) == 1
+        assert list((tmp_path / "app").iterdir()) == []
+        monkeypatch.delenv("FAKE_TOOL_EXIT")
+        assert cli.main(["tui"]) == 0
 
 
 class TestRex:

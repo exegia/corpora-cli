@@ -1,6 +1,7 @@
+import type { JSX } from "@opentui/solid";
 // Small controls shared by the screens.
-import { signal, Text, View, type ViewRef, windowSize } from "nsh";
-import { Button, Checkbox, Input } from "nsh/base";
+import { Button, Checkbox, Each, If, Input, Text, View, type ViewRef, windowSize } from "./widgets";
+import { signal } from "./reactivity";
 import type { Screen } from "./store";
 
 export function ScreenTab(props: {
@@ -12,7 +13,7 @@ export function ScreenTab(props: {
 }) {
   const number = { convert: 1, queue: 2, jobs: 3 }[props.name];
   const selected = () => props.current() === props.name;
-  const narrow = () => windowSize().width < 800;
+  const narrow = () => windowSize().width < 100;
   return (
     <Button
       ref={props.tabRef}
@@ -135,4 +136,13 @@ export function Lines(props: { title: string; lines: () => string[] }) {
       </View>
     </If>
   );
+}
+
+/** Keep the prompt visible as a three-row strip in the terminal grid. */
+export function Prompt(props: { children: JSX.Element }) {
+  return <View class="bg-prompt">
+    <Text>{" "}</Text>
+    <View class="flex-row items-center">{props.children}</View>
+    <Text>{" "}</Text>
+  </View>;
 }

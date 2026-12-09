@@ -1,6 +1,5 @@
 // The folder browser opened from Import with `o`.
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Each, If, Text, View } from "../widgets";
 import { Field } from "../components";
 import { pageSize, type Paths } from "../paths";
 

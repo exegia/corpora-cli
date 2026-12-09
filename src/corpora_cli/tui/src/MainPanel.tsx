@@ -1,5 +1,5 @@
 // The framed main panel: the current screen under its heading.
-import { Scroll, Text, View, type ViewRef } from "nsh";
+import { If, Scroll, Text, View, type ViewRef } from "./widgets";
 import { compact } from "./layout";
 import { Inspector } from "./Inspector";
 import { Option, paneHint } from "./components";
@@ -59,7 +59,6 @@ export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void
           </If>
           <If when={screen() === "jobs"}>
             <JobsScreen app={app} />
-            <If when={compact()}><Inspector app={app} /></If>
           </If>
           <If when={screen() === "validate"}>
             <ValidateScreen app={app} />
@@ -67,6 +66,7 @@ export function MainPanel(props: { app: Store; panelRef: (node: ViewRef) => void
           <If when={screen() === "browse"}>
             <BrowseScreen app={app} />
           </If>
+          <If when={compact() && screen() !== "convert"}><Inspector app={app} /></If>
         </View>
       </Scroll>
       <If when={screen() === "convert" && !paths.pickerOpen()}>

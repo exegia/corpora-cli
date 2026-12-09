@@ -1,6 +1,6 @@
 // The active workspace's sources, conversion queue, completed attempts or sections.
-import { cleanup, Scroll, Text, View, windowSize, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Each, If, Scroll, Text, View, type ViewRef, windowSize } from "./widgets";
+import { cleanup } from "./reactivity";
 import { Field } from "./components";
 import { formatSize } from "./environment";
 import { compact, railWidth } from "./layout";
@@ -67,7 +67,7 @@ export function ContextPane(props: { app: Store; pane: ReturnType<typeof createC
   const title = () => ({ convert: "In this folder", queue: "Conversions", jobs: "Attempts", browse: "Hierarchy", validate: "" })[app.screen()];
   return <View
     class="border border-border focus-within:border-primary"
-    style={{ width: compact() ? Math.min(176, windowSize().width * 0.3) : railWidth() }}
+    style={{ width: compact() ? Math.min(22, Math.floor(windowSize().width * 0.3)) : railWidth() }}
     captureKeys={["right"]}
     onKeyDown={event => {
       if (event.defaultPrevented && event.key === "ArrowRight") props.enterContent();

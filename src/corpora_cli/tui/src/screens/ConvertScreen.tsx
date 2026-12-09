@@ -1,8 +1,7 @@
 // Import: pick sources, set conversion options, and start converting.
-import { Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Each, If, Input, Text, View } from "../widgets";
 import { defaultOutput, resolvePath } from "../commands";
-import { Field, Option, paneHint } from "../components";
+import { Field, Option, paneHint, Prompt } from "../components";
 import { compact } from "../layout";
 import type { Store } from "../store";
 import { PathPicker } from "./PathPicker";
@@ -97,18 +96,17 @@ export function PathPrompt(props: { app: Store }) {
           </Each>
         </View>
       </If>
-      <Text class="bg-prompt"></Text>
-      <View class="bg-prompt flex-row items-center gap-2">
+      <Prompt>
         <Input
           accessibilityLabel="Source file or folder"
           value={paths.draft()}
           placeholder="  Type a file or folder path…"
           onChange={({ value }) => paths.editPath(value)}
           onBlur={paths.leavePath}
+          onEditKey={paths.handleCompletionKey}
           class="flex-1 text-foreground bg-transparent"
         />
-      </View>
-      <Text class="bg-prompt"></Text>
+      </Prompt>
       <If
         when={suggestions().length > 0}
         else={

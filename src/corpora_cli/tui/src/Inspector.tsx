@@ -1,5 +1,5 @@
 // The inspector beside the main panel: details of what the screen has selected.
-import { Text, View, windowSize } from "nsh";
+import { If, Text, View, windowSize } from "./widgets";
 import { recordLines, resolvePath } from "./commands";
 import { Lines } from "./components";
 import { formatSize } from "./environment";
@@ -10,7 +10,7 @@ export function Inspector(props: { app: Store }) {
   const app = props.app;
   const { screen, source, failure, running } = app;
   return (
-    <View class="border border-border focus-within:border-primary bg-muted" style={{width: compact() ? "100%" : Math.max(216,(windowSize().width - railWidth() - 24) * 0.40)}}>
+    <View class="border border-border focus-within:border-primary bg-muted" style={{width: compact() ? "100%" : Math.max(27, Math.floor((windowSize().width - railWidth() - 3) * 0.40))}}>
       <View class="border-b border-border px-2 py-1 flex-row items-center">
         <Text class="flex-1 font-bold text-foreground">{`INSPECTOR • ${({convert:"FILE",queue:failure() ? "RECOVERY" : "JOB",jobs:"OUTPUT",validate:"VALIDATION",browse:"NODE"})[screen()]}`}</Text>
         <Text class="text-secondary">{screen() === "queue" ? failure() ? "[FAILED]" : running() ? "[RUNNING]" : "" : screen() === "convert" && source() ? "[SELECTED]" : ""}</Text>

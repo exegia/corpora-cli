@@ -1,6 +1,5 @@
 // Browse: a corpus's sections, the passages under one, and a node's features.
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Each, If, Text, View } from "../widgets";
 import { Action, Field, Lines } from "../components";
 import { compact } from "../layout";
 import type { Store } from "../store";

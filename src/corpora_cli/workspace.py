@@ -1,6 +1,6 @@
-"""Launchers for the terminal app (NSH) and the Rex pane scripts.
+"""Launchers for the OpenTUI terminal app and the Rex pane scripts.
 
-Neither tool is bundled or required: `corpora tui` needs ``nsh`` and
+Neither tool is bundled or required: `corpora tui` needs ``bun`` and
 `corpora rex` needs ``rex`` and a Rex session, and each says so with exit 2
 when it is missing. The app and the scripts themselves ship in this package
 (`corpora_cli/tui`, `corpora_cli/rex`).
@@ -8,11 +8,15 @@ when it is missing. The app and the scripts themselves ship in this package
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from importlib import metadata
 from pathlib import Path
 
@@ -54,12 +58,7 @@ def _version() -> str:
 
 
 def tui_workdir() -> Path:
-    """Return the directory the app runs from, outside the installed package.
-
-    NSH writes its build state (``.nsh/``) beside the app, and an installed
-    package directory may be read-only, so the app's sources are copied to a
-    per-version cache directory first.
-    """
+    """Writable cache for the staged OpenTUI app and its native dependencies."""
     base = os.environ.get("CORPORA_TUI_DIR")
     if base:
         return Path(base).expanduser()
@@ -67,27 +66,51 @@ def tui_workdir() -> Path:
     return cache / "corpora" / f"tui-{_version()}"
 
 
-def stage_tui(target: Path | None = None) -> Path:
-    """Copy the app's sources into its working directory and return it."""
-    target = target or tui_workdir()
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        TUI_SOURCE,
-        target,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(".nsh", "__pycache__", "node_modules"),
-    )
-    return target
-
-
-def tui_argv(app_dir: Path) -> list[str]:
-    nsh = _executable("CORPORA_NSH_BIN", "nsh")
-    if nsh is None:
-        raise ToolMissingError(
-            "the terminal app needs NSH (https://nsh.dev): install it and put `nsh` on "
-            "PATH, or set CORPORA_NSH_BIN."
+def stage_tui(bun: Path) -> Path:
+    """Install a complete app atomically; concurrent launches can share the winner."""
+    sources = [
+        TUI_SOURCE / name
+        for name in (
+            "App.tsx",
+            "main.tsx",
+            "package.json",
+            "bun.lock",
+            "bunfig.toml",
+            "tsconfig.json",
         )
-    return [str(nsh), "run", str(app_dir / "App.tsx"), "--target", "tui"]
+    ]
+    sources.extend((TUI_SOURCE / "src").rglob("*"))
+    files = {
+        path.relative_to(TUI_SOURCE): path.read_bytes()
+        for path in sources
+        if path.is_file() and ".test." not in path.name
+    }
+    digest = hashlib.sha256(f"{sys.platform}-{platform.machine()}".encode())
+    for name, data in sorted(files.items()):
+        digest.update(os.fsencode(name) + b"\0" + hashlib.sha256(data).digest())
+    base = tui_workdir().resolve()
+    target = base / digest.hexdigest()[:24]
+    if target.is_dir():
+        return target
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base) as staging:
+        app = Path(staging) / "app"
+        for name, data in files.items():
+            destination = app / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        subprocess.run(
+            [str(bun), "install", "--frozen-lockfile", "--production"],
+            cwd=app,
+            stdout=sys.stderr,
+            check=True,
+        )
+        try:
+            app.rename(target)
+        except OSError as exc:
+            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not target.is_dir():
+                raise
+    return target
 
 
 def browse_sources(directory: Path) -> dict:
@@ -132,8 +155,17 @@ def tui_environment() -> dict[str, str]:
 
 def run_tui() -> int:
     """Run the terminal app in this terminal and return its exit status."""
-    argv = tui_argv(stage_tui())
-    return subprocess.call(argv, env=tui_environment())  # noqa: S603 - resolved paths
+    bun = _executable("CORPORA_BUN_BIN", "bun")
+    if bun is None:
+        raise ToolMissingError(
+            "the OpenTUI terminal app needs Bun (https://bun.sh): install `bun` on PATH "
+            "or set CORPORA_BUN_BIN."
+        )
+    try:
+        app = stage_tui(bun)
+    except subprocess.CalledProcessError as exc:
+        return exc.returncode
+    return subprocess.call([str(bun), "run", "start"], cwd=app, env=tui_environment())
 
 
 def _rex() -> Path:

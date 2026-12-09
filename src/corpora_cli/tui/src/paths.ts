@@ -1,20 +1,20 @@
 // Choosing a source: the folder browser and Tab completion in the path prompt.
-import { keymap, type Signal, signal } from "nsh";
-import { run } from "process";
+import { type Signal, signal } from "./reactivity";
+import { run } from "./process";
 import { resolvePath } from "./commands";
 import type { AppEnvironment } from "./environment";
 
 export type FolderEntry = { name: string; folder: boolean };
 
-async function listSources(path: string): Promise<{ directory: string; parent: string; entries: FolderEntry[] }> {
-  const result = await run("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
+export async function listSources(path: string, runCommand = run): Promise<{ directory: string; parent: string; entries: FolderEntry[] }> {
+  const result = await runCommand("corpora", ["tui-list-sources", "--", path], { timeoutMs: 10000 });
   if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot open this folder.");
   return JSON.parse(result.stdout);
 }
 
 export const pageSize = 8;
 
-export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSource: (value: string) => void) {
+export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSource: (value: string) => void, list = listSources) {
   const pickerOpen = signal(false);
   const directory = signal("");
   const parentDirectory = signal("");
@@ -29,7 +29,6 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
   const suggestions = signal<FolderEntry[]>([]);
   const highlighted = signal(0);
   let completionRequest = 0;
-  let removeCompletionKeys: (() => void) | undefined;
   let cachedDirectory: { path: string; listing: ReturnType<typeof listSources> } | undefined;
 
   let revision = 0;
@@ -42,8 +41,6 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
 
   function dismissCompletion() {
     ++completionRequest;
-    removeCompletionKeys?.();
-    removeCompletionKeys = undefined;
     suggestions.set([]);
   }
 
@@ -75,7 +72,7 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
     const name = value.slice(slash + 1);
     const typed = name.toLowerCase();
     const path = resolvePath(base || ".", env);
-    if (cachedDirectory?.path !== path) cachedDirectory = { path, listing: listSources(path) };
+    if (cachedDirectory?.path !== path) cachedDirectory = { path, listing: list(path) };
     const cached = cachedDirectory;
     try {
       const data = await cached.listing;
@@ -89,12 +86,22 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
       if (!found.length) return;
       highlighted.set(0);
       suggestions.set(found);
-      const move = (step: number) => highlighted.set((highlighted() + step + found.length) % found.length);
-      removeCompletionKeys = keymap.bind({
-        up: () => move(-1), down: () => move(1), tab: completePath, escape: dismissCompletion,
-      }, { when: "always", forFocus: true, overFocused: true });
     } catch {
       if (cachedDirectory === cached) cachedDirectory = undefined;
+    }
+  }
+
+  function handleCompletionKey(key: string): boolean {
+    const count = suggestions().length;
+    if (!count) return false;
+    switch (key) {
+      case "up":
+      case "down":
+        highlighted.set((highlighted() + (key === "up" ? -1 : 1) + count) % count);
+        return true;
+      case "tab": completePath(); return true;
+      case "escape": dismissCompletion(); return true;
+      default: return false;
     }
   }
 
@@ -103,7 +110,7 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
     loadingFolder.set(true);
     pickerMessage.set("");
     try {
-      const data = await listSources(path);
+      const data = await list(path);
       if (request !== listing) return;
       entries.set(data.entries);
       directory.set(data.directory);
@@ -134,7 +141,7 @@ export function createPaths(env: AppEnvironment, draft: Signal<string>, pickSour
 
   return {
     pickerOpen, directory, parentDirectory, prefix, page, pickerMessage, loadingFolder, matches,
-    suggestions, highlighted,
+    suggestions, highlighted, handleCompletionKey,
     draft, resetDraft, dismissCompletion, leavePath, editPath, visitFolder, togglePath, choosePath,
   };
 }

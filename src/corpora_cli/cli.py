@@ -17,7 +17,7 @@ The command surface is a Typer app rendered through Rich — panelled help
 with the accent palette, verdict panels for validation, tables and a section
 tree for corpus exploration (see `corpora_cli.ui`) — and stays line-oriented
 and scriptable: plain subcommands, with ``--json`` on ``validate`` and
-``show``. ``corpora tui`` opens the interactive terminal app, an NSH app
+``show``. ``corpora tui`` opens the interactive terminal app, an OpenTUI app
 (`corpora_cli/tui`) that drives these same commands.
 
 Usage::
@@ -817,7 +817,7 @@ class PaneWhere(StrEnum):
 
 @contextlib.contextmanager
 def _optional_tool():
-    """A missing optional tool (NSH, Rex) is a request that cannot run: exit 2."""
+    """A missing optional tool (Bun, Rex) is a request that cannot run: exit 2."""
     try:
         yield
     except workspace.ToolMissingError as exc:
@@ -854,7 +854,7 @@ def tui_list_sources(directory: Path) -> None:
 def tui() -> None:
     """Open the terminal app: convert, validate and browse corpora interactively.
 
-    The app is an NSH app shipped with this package; NSH itself is separate.
+    The OpenTUI app ships with this package. Install Bun to run it.
     """
     with _optional_tool():
         raise typer.Exit(workspace.run_tui())

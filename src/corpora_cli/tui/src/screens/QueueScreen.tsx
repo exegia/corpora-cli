@@ -1,6 +1,5 @@
 // Queue: the running conversion, its stages and its log; retry after a failure.
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Each, If, Text, View } from "../widgets";
 import { Action, Lines } from "../components";
 import type { Store } from "../store";
 

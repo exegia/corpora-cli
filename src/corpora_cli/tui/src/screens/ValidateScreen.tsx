@@ -1,6 +1,5 @@
 // Validation: check a corpus and show its verdict.
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, If, Text, View } from "../widgets";
 import { recordLines } from "../commands";
 import { Action, Field, Lines } from "../components";
 import { compact } from "../layout";
@@ -15,7 +14,7 @@ export function ValidateScreen(props: { app: Store }) {
       <If when={!app.scoped()} else={<Text>{app.corpus()}</Text>}>
       <Field label="Corpus" hint="The local Text-Fabric dataset or archive to inspect." value={app.corpus} onChange={app.setCorpus} disabled={app.busy()} placeholder="a bundle directory, or a .zip / .corpus archive" />
       </If>
-      <Action title="Check corpus" busy={app.busy} onPress={app.validate} />
+      <Action title="Validate" busy={app.busy} onPress={app.validate} />
       <If when={app.verdict()}>
         {(result) => (
           <View class="gap-2">

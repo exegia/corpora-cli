@@ -1,4 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { afterEach, expect, test } from "bun:test";
+import { Renderable, TextRenderable } from "@opentui/core";
+import { testRender } from "@opentui/solid";
+import { App } from "./App";
+import { createStore } from "./src/store";
 import {
   convertArgs,
   defaultOutput,
@@ -58,77 +62,131 @@ test("the section tree becomes rows", () => {
 });
 
 const fakes = {
-  process: {
-    "default.env": { CORPORA_TUI_SOURCES: JSON.stringify([{ name: "Alpha.epub", size: 1 }, { name: "paper.pdf", size: 2 }]) },
-    spawn: { on: () => {} },
-    run: (_command: string, args: string[]) => {
-      if (args[0] === "tui-history" && args[1] === "record") {
-        return { code: 0, stdout: JSON.stringify({ row: JSON.parse(args[2]) }), stderr: "" };
-      }
-      if (args[0] === "tui-history" && args[1] === "list") return { code: 0, stdout: '{"rows":[]}', stderr: "" };
-      if ((args[0] === "tui-history" && args[1] === "lookup") || (args[0] === "sidecar" && args[1] === "job")) {
-        const index = args.indexOf("--output");
-        const payload = index < 0 ? { status: "uploading" } : { path: args[index + 1], size: 128 };
-        return { code: 0, stdout: JSON.stringify(payload), stderr: "" };
-      }
-      if (args[0] === "tui-list-sources") {
-        const entries = args[2].endsWith("Books/")
-          ? [{ name: "Alpha.epub", folder: false }, { name: "Beta.epub", folder: false }]
-          : [{ name: "Books", folder: true }, { name: "Alpha.epub", folder: false }, { name: "paper.pdf", folder: false }];
-        return { code: 0, stdout: JSON.stringify({ entries }), stderr: "" };
-      }
-      if (args[0] === "validate") {
-        if (args[1] === "broken-tf") {
-          return { code: 1, stdout: JSON.stringify({ valid: false, reasons: ["Missing otype.tf"] }), stderr: "" };
-        }
-        return {
-          code: 0,
-          stdout: JSON.stringify({ valid: true, checks: { text_fabric_load: true }, stats: { max_slot: 103 }, reasons: [] }),
-          stderr: "",
-        };
-      }
-      if (args.includes("--node")) {
-        return {
-          code: 0,
-          stdout: JSON.stringify({ node: 7, otype: "word", first_slot: 1, last_slot: 1, features: { lemma: "in" } }),
-          stderr: "",
-        };
-      }
-      if (args.includes("--ref")) {
-        return { code: 0, stdout: JSON.stringify({ passages: [{ node: 7, ref: "ch 1 1", text: "In the beginning" }] }), stderr: "" };
+  files: [{ name: "Alpha.epub", size: 1 }, { name: "paper.pdf", size: 2 }],
+  run: (_command: string, args: string[]) => {
+    if (args[0] === "tui-history" && args[1] === "record") {
+      return { code: 0, stdout: JSON.stringify({ row: JSON.parse(args[2]) }), stderr: "" };
+    }
+    if (args[0] === "tui-history" && args[1] === "list") return { code: 0, stdout: '{"rows":[]}', stderr: "" };
+    if ((args[0] === "tui-history" && args[1] === "lookup") || (args[0] === "sidecar" && args[1] === "job")) {
+      const index = args.indexOf("--output");
+      const payload = index < 0 ? { status: "uploading" } : { path: args[index + 1], size: 128 };
+      return { code: 0, stdout: JSON.stringify(payload), stderr: "" };
+    }
+    if (args[0] === "tui-list-sources") {
+      const entries = args[2].endsWith("Books/")
+        ? [{ name: "Alpha.epub", folder: false }, { name: "Beta.epub", folder: false }]
+        : [{ name: "Books", folder: true }, { name: "Alpha.epub", folder: false }, { name: "paper.pdf", folder: false }];
+      return { code: 0, stdout: JSON.stringify({ entries }), stderr: "" };
+    }
+    if (args[0] === "validate") {
+      if (args[1] === "broken-tf") {
+        return { code: 1, stdout: JSON.stringify({ valid: false, reasons: ["Missing otype.tf"] }), stderr: "" };
       }
       return {
         code: 0,
-        stdout: JSON.stringify({
-          sections: { items: [{ title: "Chapter 1", ref: "ch 1", children: [] }] },
-          node_types: [{ type: "word", count: 3, is_slot: true }],
-        }),
+        stdout: JSON.stringify({ valid: true, checks: { text_fabric_load: true }, stats: { max_slot: 103 }, reasons: [] }),
         stderr: "",
       };
-    },
+    }
+    if (args.includes("--node")) {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ node: 7, otype: "word", first_slot: 1, last_slot: 1, features: { lemma: "in" } }),
+        stderr: "",
+      };
+    }
+    if (args.includes("--ref")) {
+      return { code: 0, stdout: JSON.stringify({ passages: [{ node: 7, ref: "ch 1 1", text: "In the beginning" }] }), stderr: "" };
+    }
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        sections: { items: [{ title: "Chapter 1", ref: "ch 1", children: [] }] },
+        node_types: [{ type: "word", count: 3, is_slot: true }],
+      }),
+      stderr: "",
+    };
   },
 };
 
-const viewport = { width: 800, height: 600 };
+const sessions: Awaited<ReturnType<typeof testRender>>[] = [];
+afterEach(async () => {
+  for (const session of sessions.splice(0)) await session.dispose();
+});
 
-/** The app with `corpora` faked, or `null` on a real target (`--target tui`),
- * where stand-ins are not available and the app would run the real command. */
-async function openFaked(modules = fakes) {
-  try {
-    return await open("./App.tsx", { platform: "macos", ...viewport, modules });
-  } catch (error) {
-    if ((error as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") return null;
-    if (String((error as Error).message).includes("unsupported on --target")) return null;
-    throw error;
+async function openFaked(fixture = fakes, width = 128, height = 48) {
+  for (const session of sessions.splice(0)) await session.dispose();
+  const runtime = {
+    environment: () => ({
+      files: fixture.files,
+      cwd: "", home: "", inRex: false, version: "test",
+    }),
+    run: async (command: string, args: string[]) => fixture.run(command, args),
+    // Hold the local command at its first stage for the queue interaction test.
+    runLines: () => new Promise<number>(() => {}),
+  };
+  const session = await testRender(() => <App store={createStore(runtime)} />, { width, height });
+  sessions.push(session);
+  const { renderer, mockInput, renderOnce, captureCharFrame } = session;
+  await renderOnce();
+
+  function *descendants(root: Renderable): Generator<Renderable> {
+    yield root;
+    for (const child of root.getChildren()) yield *descendants(child);
   }
+  function find(selector: string) {
+    const label = selector.replace(/^(label|text):/, "");
+    const nodes = [...descendants(renderer.root)];
+    return nodes.find(node => node.id === "label:" + label)
+      ?? nodes.find(node => node instanceof TextRenderable && node.plainText === label);
+  }
+  async function focus(selector: string) {
+    await renderOnce();
+    let control = find(selector);
+    while (control && !control.focusable) control = control.parent ?? undefined;
+    if (!control) throw new Error("No focusable control for " + selector + "\n" + captureCharFrame());
+    control.focus();
+  }
+  const keyboard = { async press(key: string) {
+    const codes: Record<string, string> = { tab: "TAB", escape: "ESCAPE", enter: "RETURN", left: "ARROW_LEFT",
+      right: "ARROW_RIGHT", down: "ARROW_DOWN", up: "ARROW_UP" };
+    mockInput.pressKey(codes[key] ?? key);
+    await Bun.sleep(2);
+    await renderOnce();
+  }};
+  return {
+    ...session, keyboard, texts: captureCharFrame, layout: find,
+    async type(selector: string, value: string) {
+      await focus(selector);
+      await mockInput.typeText(value);
+      await renderOnce();
+    },
+    async press(selector: string) {
+      await focus(selector);
+      await keyboard.press("enter");
+    },
+    async waitFor(selector: string) {
+      const label = selector.replace(/^(label|text):/, "");
+      try {
+        await session.waitFor(() => Boolean(find(selector)) || captureCharFrame().includes(label));
+      } catch (error) {
+        throw new Error("Missing " + selector + "\n" + captureCharFrame(), { cause: error });
+      }
+    },
+    async setViewport(columns: number, rows: number) {
+      session.resize(columns, rows);
+      await renderOnce();
+    },
+  };
 }
 
-test("workspace navigation is reachable (also on a real terminal)", async () => {
-  const app = (await openFaked()) ?? (await open("./App.tsx"));
+test("workspace navigation exposes ad hoc validation and dataset browsing", async () => {
+  const app = await openFaked();
   expect(app.texts()).toContain("Source file or folder");
   await app.press("Completed");
-  await app.waitFor("text:Validate another corpus");
-  await app.press("Validate another corpus");
+  await app.waitFor("text:Validate by path");
+  await app.press("Validate by path");
   await app.waitFor("text:Corpus");
   expect(app.texts()).not.toContain("Source file or folder");
   await app.press("Browse sections →");
@@ -137,12 +195,12 @@ test("workspace navigation is reachable (also on a real terminal)", async () => 
 
 test("validating shows the verdict and the checks", async () => {
   const app = await openFaked();
-  if (app === null) return; // needs the faked command: headless only
+
   await app.press("Completed");
-  await app.waitFor("text:Validate another corpus");
-  await app.press("Validate another corpus");
+  await app.waitFor("text:Validate by path");
+  await app.press("Validate by path");
   await app.type("label:Corpus", "book-tf");
-  await app.press("Check corpus");
+  await app.press("Validate");
   await app.waitFor("text:Validation: valid");
   expect(app.texts()).toContain("text_fabric_load: pass");
   expect(app.texts()).toContain("max_slot: 103");
@@ -150,12 +208,12 @@ test("validating shows the verdict and the checks", async () => {
 
 test("editing the corpus clears a failed verdict", async () => {
   const app = await openFaked();
-  if (!app) return;
+
   await app.press("Completed");
-  await app.waitFor("text:Validate another corpus");
-  await app.press("Validate another corpus");
+  await app.waitFor("text:Validate by path");
+  await app.press("Validate by path");
   await app.type("label:Corpus", "broken-tf");
-  await app.press("Check corpus");
+  await app.press("Validate");
   await app.waitFor("text:[!] Corpus validation failed");
   expect(app.texts()).toContain("Missing otype.tf");
   await app.type("label:Corpus", "-edited");
@@ -165,10 +223,10 @@ test("editing the corpus clears a failed verdict", async () => {
 
 test("browsing lists sections, opens passages and inspects a node", async () => {
   const app = await openFaked();
-  if (app === null) return; // needs the faked command: headless only
+
   await app.press("Completed");
-  await app.waitFor("text:Validate another corpus");
-  await app.press("Validate another corpus");
+  await app.waitFor("text:Validate by path");
+  await app.press("Validate by path");
   await app.press("Browse sections →");
   await app.type("label:Corpus", "book-tf");
   await app.press("Load sections");
@@ -182,11 +240,12 @@ test("browsing lists sections, opens passages and inspects a node", async () => 
 
 test("reopened Jobs screen checks owner progress and saves the ZIP", async () => {
   const app = await openFaked();
-  if (app === null) return;
+
   await app.press("Completed");
   await app.type("label:Saved job ID", "00000000-0000-4000-8000-000000000001");
-  await app.press("Check progress");
+  await app.keyboard.press("enter");
   await app.waitFor("text:Job status: uploading");
+  expect(app.texts()).not.toContain("Check progress");
   await app.type("label:Save ZIP as", "/tmp/edition.zip");
   await app.press("Download bundle");
   await app.waitFor("text:Saved 128 bytes to /tmp/edition.zip");
@@ -199,7 +258,7 @@ test("a cleanup failure identifies the staging directory", () => {
 
 test("conversion options follow the source format", async () => {
   const app = await openFaked();
-  if (!app) return;
+
   expect(app.texts()).not.toContain("Output folder");
   await app.press("label:paper.pdf");
   await app.press("label:Conversion options");
@@ -219,7 +278,7 @@ test("conversion options follow the source format", async () => {
 test("editing an exact source clears selection and disables the conversion shortcut", async () => {
   for (const draft of ["random words", "Al", "missing.pdf", "notes.txt", "Alpha.epub.bak"]) {
     const app = await openFaked();
-    if (!app) return;
+
     if (draft.startsWith("Alpha.epub")) {
       await app.type("label:Source file or folder", "Alpha.epub");
       await app.waitFor("text:[c] Convert 1 selected");
@@ -237,7 +296,7 @@ test("editing an exact source clears selection and disables the conversion short
 
 test("batch toggles count selected files and the button starts the batch", async () => {
   const app = await openFaked();
-  if (!app) return;
+
   await app.press("label:Alpha.epub");
   await app.press("label:paper.pdf");
   await app.waitFor("text:[c] Convert 2 selected");
@@ -249,17 +308,15 @@ test("batch toggles count selected files and the button starts the batch", async
 });
 
 test("desktop workspace shows its footer beneath the tab bar", async () => {
-  if (await openFaked()) return; // Cell snapshots are available on the TUI target.
-  const app = await open("./App.tsx", { width: 1024, height: 640 });
-  const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
-  const rows = snapshot.rows.map((row: { symbol: string }[]) => row.map(cell => cell.symbol).join(""));
+  const app = await openFaked(fakes, 128, 40);
+  const rows = app.texts().split("\n");
   expect(rows.findIndex((row: string) => row.includes("Import") && row.includes("Completed")) > 0).toBe(true);
   expect(rows.findIndex((row: string) => row.includes("Tab Move")) > 25).toBe(true);
 });
 
 test("Tab completes the highlighted path one component at a time", async () => {
   const app = await openFaked();
-  if (!app) return;
+
   await app.type("label:Source file or folder", "Bo");
   await app.waitFor("text:› Books/");
   await app.keyboard.press("tab");
@@ -275,26 +332,32 @@ test("Tab completes the highlighted path one component at a time", async () => {
   expect(app.texts()).not.toContain("↑↓ Select   Tab Complete   Esc Dismiss");
 });
 
-test("compact Import anchors a three-row prompt above the footer", async () => {
-  if (await openFaked()) return;
-  const app = await open("./App.tsx", { width: 776, height: 640 });
-  const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
-  type Cell = { symbol: string; bg: string };
-  const rows: Cell[][] = snapshot.rows;
-  const inputRow = rows.findIndex(row => row.map(cell => cell.symbol).join("").includes("Type a file or folder path"));
-  expect(inputRow > 30).toBe(true);
-  const background = rows[inputRow][10].bg;
-  expect(background === "reset").toBe(false);
-  for (const row of rows.slice(inputRow - 1, inputRow + 2)) {
-    expect(row.filter(cell => cell.bg === background).length > 85).toBe(true);
+function expectPromptStrip(app: Awaited<ReturnType<typeof openFaked>>, row: number, minWidth: number) {
+  const lines = app.captureSpans().lines;
+  const input = lines[row].spans.find(span => span.text.includes("Type a file") || span.text.includes("Paste a saved"));
+  expect(input).toBeDefined();
+  for (const line of lines.slice(row - 1, row + 2)) {
+    const width = line.spans.filter(span => span.bg.toString() === input!.bg.toString())
+      .reduce((total, span) => total + span.width, 0);
+    expect(width).toBeGreaterThan(minWidth);
   }
+}
+
+test("compact Import anchors a three-row prompt above the footer", async () => {
+  const app = await openFaked(fakes, 97, 40);
+  const lines = app.texts().split("\n");
+  const row = lines.findIndex(line => line.includes("Type a file or folder path"));
+  expect(row).toBeGreaterThan(25);
+  expect(lines.slice(row + 1).join("\n")).toContain("Tab Move");
+  expectPromptStrip(app, row, 65);
+
 });
 
 test("source files occupy the contextual pane beside the path prompt", async () => {
   const app = await openFaked();
-  if (!app) return;
-  for (const width of [1024, 776]) {
-    await app.setViewport(width, 640);
+
+  for (const width of [128, 97]) {
+    await app.setViewport(width, 40);
     const file = app.layout("label:Alpha.epub");
     const prompt = app.layout("label:Source file or folder");
     expect(Boolean(file && prompt && file.x + file.width <= prompt.x)).toBe(true);
@@ -304,12 +367,10 @@ test("source files occupy the contextual pane beside the path prompt", async () 
   }
 });
 
-for (const width of [1024, 776]) {
+for (const width of [128, 97]) {
   test(`horizontal workspace tabs support keyboard activation at width ${width}`, async () => {
-    if (await openFaked()) return;
-    const app = await open("./App.tsx", { width, height: 640 });
-    const cells = JSON.parse(new TextDecoder().decode(await app.screenshot())).rows;
-    const lines = cells.map((row: { symbol: string }[]) => row.map(cell => cell.symbol).join(""));
+    const app = await openFaked(fakes, width, 40);
+    const lines = app.texts().split("\n");
     expect(lines.some((line: string) => /Import.*Queue.*Completed/.test(line))).toBe(true);
     const key = (name: string) => app.keyboard.press(name);
     await key("tab"); // Theme
@@ -322,52 +383,45 @@ for (const width of [1024, 776]) {
   });
 }
 
-for (const width of [1024, 776]) {
+for (const width of [128, 97]) {
   test(`pane borders follow keyboard and pointer focus at width ${width}`, async () => {
-    if (await openFaked()) return; // Check the TUI renderer's cell colors.
-    const app = await open("./App.tsx", { width, height: 640 });
-    async function frameColors() {
-      const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
-      const rows: { symbol: string; fg: string }[][] = snapshot.rows;
-      // Import shows three outer frames in reading order at both widths.
-      return rows.flat().filter(cell => cell.symbol === "┌").slice(0, 3).map(cell => cell.fg);
+    const noSources = { ...fakes, files: [] };
+    const app = await openFaked(noSources, width, 40);
+    function colors() {
+      return app.captureSpans().lines.flatMap(line => line.spans
+        .filter(span => span.text.includes("┌"))
+        .map(span => span.fg.toString())).slice(0, 3);
     }
     await app.keyboard.press("tab");
-    for (const theme of ["DARK", "LIGHT"]) {
-      await app.waitFor(`text:[t] ${theme}`);
-      const [primary, ordinary] = await frameColors();
-      expect(primary === ordinary).toBe(false);
-      await app.keyboard.press("tab"); // Import tab
-      expect(await frameColors()).toEqual([ordinary, primary, ordinary]);
-      await app.keyboard.press("enter"); // Main panel
-      expect(await frameColors()).toEqual([ordinary, ordinary, primary]);
-      await app.keyboard.press("tab"); // Source field
-      expect(await frameColors()).toEqual([ordinary, ordinary, primary]);
-      await app.press("label:Switch theme");
+    for (let theme = 0; theme < 2; theme++) {
+      const [active, ordinary] = colors();
+      expect(active).toBeDefined();
+      expect(ordinary).toBeDefined();
+      expect(active).not.toEqual(ordinary);
+      await app.keyboard.press("tab");
+      expect(colors()).toEqual([ordinary, active, ordinary]);
+      await app.keyboard.press("enter");
+      expect(colors()).toEqual([ordinary, ordinary, active]);
+      const switcher = app.layout("label:Switch theme")!;
+      await app.mockMouse.click(switcher.x, switcher.y);
+      await app.renderOnce();
     }
   });
 }
 
-for (const width of [1024, 776]) {
+for (const width of [128, 97]) {
   test(`Completed pins its saved job prompt at width ${width}`, async () => {
-    if (await openFaked()) return;
-    const app = await open("./App.tsx", { width, height: 640 });
+    const app = await openFaked(fakes, width, 40);
     await app.keyboard.press("3");
-    await app.waitFor("text:Saved job ID");
-    const snapshot = JSON.parse(new TextDecoder().decode(await app.screenshot()));
-    const rows: { symbol: string; bg: string }[][] = snapshot.rows;
-    const i = rows.findIndex(row => row.map(cell => cell.symbol).join("").includes("Paste a saved job ID"));
-    expect(i > rows.length - 10).toBe(true);
-    const bg = rows[i][10].bg;
-    expect(bg === "reset").toBe(false);
-    for (const row of rows.slice(i - 1, i + 2)) {
-      expect(row.filter(cell => cell.bg === bg).length > rows[0].length * 0.8).toBe(true);
-    }
+    const lines = app.texts().split("\n");
+    const prompt = lines.findIndex(line => line.includes("Paste a saved job ID"));
+    expect(prompt).toBeGreaterThan(lines.length - 12);
+    expectPromptStrip(app, prompt, width * 0.8);
   });
 }
 
 test("Completed keeps a failed validation attached to its successful attempt", async () => {
-  const modules = { process: { ...fakes.process, run: (_command: string, args: string[]) => {
+  const fixture = { ...fakes, run: (_command: string, args: string[]) => {
     let data: Record<string, unknown> = {};
     if (args[1] === "list") data = { rows: [
       { id: "failure", source: "bad.epub", path: "bad-tf", outcome: "failed", job: "",
@@ -377,16 +431,33 @@ test("Completed keeps a failed validation attached to its successful attempt", a
     if (args[1] === "open") data = { path: "good-tf" };
     if (args[0] === "validate") data = { valid: false, reasons: ["Missing feature"], checks: { loader: false } };
     return { code: args[0] === "validate" ? 1 : 0, stdout: JSON.stringify(data), stderr: "" };
-  } } };
-  const app = await openFaked(modules);
-  if (!app) return;
+  } };
+  const app = await openFaked(fixture);
+
   await app.press("Completed");
   await app.waitFor("text:validating: Missing spine");
   await app.press("label:good.epub");
-  await app.press("Validate dataset");
+  await app.press("Validate");
   await app.waitFor("text:[!] Corpus validation failed");
   expect(app.texts()).toContain("Missing feature");
   await app.press("← Completed");
   await app.waitFor("text:Conversion: succeeded");
-  expect(app.texts()).toContain("Validate dataset");
+  expect(app.texts()).toContain("Validate");
+});
+
+test("arrows move between the main panel and selected source at both widths", async () => {
+  for (const width of [97, 128]) {
+    const app = await openFaked(fakes, width, 40);
+    await app.keyboard.press("1");
+    await app.keyboard.press("left");
+    expect(app.renderer.currentFocusedRenderable?.id).toBe("label:Alpha.epub");
+    await app.keyboard.press("down");
+    expect(app.renderer.currentFocusedRenderable?.id).toBe("label:paper.pdf");
+    await app.keyboard.press("enter");
+    await app.keyboard.press("right");
+    expect(app.renderer.currentFocusedRenderable?.id).not.toBe("label:paper.pdf");
+    await app.keyboard.press("left");
+    expect(app.renderer.currentFocusedRenderable?.id).toBe("label:paper.pdf");
+    expect(app.texts()).toContain("[c] Convert 1 selected");
+  }
 });

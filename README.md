@@ -257,18 +257,13 @@ codes are as for `validate`.
 corpora tui
 ```
 
-Opens with **Import**, **Queue**, and **Completed** tabs below the header. Use ←/→ on the tab bar and Enter to open a tab, or press 1–3 outside a text field. In the main panel, ← focuses the current tab’s list when available. Use ↑/↓ to move through the list and → to return to the content. Press t to switch the terminal palette. The app is an
-[NSH](https://nsh.dev) app shipped inside this package; it runs the commands
-above and shows their results. NSH itself is separate: install it and put `nsh`
-on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
-so. Paths typed in the app are read against the directory it was started in.
+Opens with **Import**, **Queue**, and **Completed** tabs below the header. Use ←/→ on the tab bar and Enter to open a tab, or press 1–3 outside a text field. In the main panel, ← focuses the current tab’s list when available. Use ↑/↓ to move through the list and → to return to the content. Press t to switch the terminal palette. The app uses [OpenTUI](https://opentui.com/) and runs the same `corpora` commands as the shell. Install [Bun](https://bun.sh/) on `PATH` or set `CORPORA_BUN_BIN` to its executable. On first launch, Bun installs the locked renderer dependencies into the user's cache. Paths typed in the app are read against the directory it was started in.
 
 Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. **Validate another corpus** accepts a bundle directory, TF ZIP or .corpus archive. Enter a saved job ID to check
-progress or save the full ZIP to a new filename. Downloads verify the size and
+with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. **Validate by path** accepts a bundle directory, TF ZIP or .corpus archive. Enter a saved job ID and press **Enter** to check progress. Choose **Download bundle** to save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 
 Press **[!]** beside a field or option to show what it does. In **Queue**, a red banner

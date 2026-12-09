@@ -1,5 +1,5 @@
 // Zed tasks for this repository: run them with `task: spawn` (alt-shift-t).
-// The terminal app tasks wrap the Makefile's tui targets and need `nsh` on PATH.
+// The terminal app tasks wrap the Makefile's tui targets and need `bun` on PATH.
 [
   {
     "label": "TUI: dev (hot reload)",
@@ -13,15 +13,6 @@
   {
     "label": "TUI: dev, paths from this file's folder",
     "command": "make tui-dev TUI_CWD=\"$ZED_DIRNAME\"",
-    "cwd": "$ZED_WORKTREE_ROOT",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false,
-    "reveal": "always",
-    "tags": ["tui"]
-  },
-  {
-    "label": "TUI: dev with frame timings",
-    "command": "make tui-dev NSH_ARGS=--fps",
     "cwd": "$ZED_WORKTREE_ROOT",
     "use_new_terminal": true,
     "allow_concurrent_runs": false,

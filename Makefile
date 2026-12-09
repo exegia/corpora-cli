@@ -45,31 +45,24 @@ install-script: ## Lint install.sh exactly like CI's brew style (shellcheck --en
 ci: style audit install test pytest ## Everything the PR check job runs
 
 # ── Terminal app ──────────────────────────────────────────────────────────────
-# The NSH app in src/corpora_cli/tui (see its README). `uv run` puts this
-# checkout's `corpora` first on PATH, which is the only command the app runs.
-# `tui-dev` runs the sources in place with hot reload; `tui` runs them as users
-# get them, through `corpora tui` and its staged copy. Typed paths in `tui-dev`
-# resolve against TUI_CWD; pass extra nsh flags in NSH_ARGS (e.g. --fps, -v).
+TUI_APP := src/corpora_cli/tui
+TUI_CWD ?= $(CURDIR)
 
-TUI_APP  := src/corpora_cli/tui
-TUI_CWD  ?= $(CURDIR)
-NSH_ARGS ?=
-NEED_NSH  = @command -v nsh >/dev/null || { echo "nsh is not on PATH: install it from https://nsh.dev" >&2; exit 2; }
-
-tui: ## Run the terminal app as installed (`corpora tui`, staged copy)
-	$(NEED_NSH)
+tui: ## Run the installed OpenTUI entry point
 	uv run corpora tui
 
-tui-dev: ## Run the terminal app from source with hot reload (TUI_CWD=, NSH_ARGS=)
-	$(NEED_NSH)
-	cd $(TUI_APP) && CORPORA_TUI_CWD="$(TUI_CWD)" uv run nsh run App.tsx --target tui $(NSH_ARGS)
+.PHONY: tui-deps
+tui-deps:
+	cd $(TUI_APP) && bun install --frozen-lockfile
 
-tui-check: ## Type-check the terminal app
-	$(NEED_NSH)
-	cd $(TUI_APP) && nsh check
+tui-dev: tui-deps ## Run OpenTUI from source with hot reload (TUI_CWD=)
+	cd $(TUI_APP) && CORPORA_TUI_CWD="$(TUI_CWD)" uv run bun run dev
 
-tui-test: tui-check ## Type-check and test the terminal app (needs nsh on PATH)
-	cd $(TUI_APP) && nsh test
+tui-check: tui-deps ## Type-check the terminal app
+	cd $(TUI_APP) && bun run check
+
+tui-test: tui-check ## Type-check and test the terminal app
+	cd $(TUI_APP) && bun run test
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they

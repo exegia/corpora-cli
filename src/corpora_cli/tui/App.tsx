@@ -1,7 +1,6 @@
-// The corpora terminal app: convert, validate and browse through the `corpora`
-// command. Run it with `corpora tui` (that is `nsh run App.tsx --target tui`).
-import { colorScheme, keymap, mount, signal, Scroll, Text, View, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import { onCleanup } from "solid-js";
+import { colorScheme, signal } from "./src/reactivity";
+import { Button, Each, If, Text, View, installNavigation, type ViewRef } from "./src/widgets";
 import { titleFrames } from "./src/scramble";
 import { ScreenTab } from "./src/components";
 import { Inspector } from "./src/Inspector";
@@ -17,6 +16,7 @@ function Brand() {
     frame.set(frame() + 1);
     if (frame() === titleFrames.length - 1) clearInterval(timer);
   }, 50);
+  onCleanup(() => clearInterval(timer));
   return (
     <View>
       <Text accessibilityLabel="Corpora" style={{ color: "#ffb43f" }} class="font-mono font-bold">
@@ -29,7 +29,7 @@ function Brand() {
 
 function bindKeys(app: Store, activate: (screen: Screen) => void) {
   const { screen, busy, failure, paths } = app;
-  keymap.bind(
+  installNavigation(
     {
       "shift+/": () => app.helpOpen.set(!app.helpOpen()),
       v: () => {
@@ -55,12 +55,12 @@ function bindKeys(app: Store, activate: (screen: Screen) => void) {
         if (screen() === "queue") app.showLog.set(!app.showLog());
       },
     },
-    { when: "notEditing" },
+
   );
 }
 
-function App() {
-  const app = createStore();
+export function App(props: { store?: Store } = {}) {
+  const app = props.store ?? createStore();
   const { env, screen, failure } = app;
   bindKeys(app, activatePane);
   const panes = [
@@ -80,7 +80,7 @@ function App() {
   }
 
   return (
-    <View class="flex-1 p-1 gap-0">
+    <View class="flex-1 bg-background">
       <View class="border border-border focus-within:border-primary px-3">
         <View class="flex-row items-center gap-2">
           <Brand />
@@ -93,7 +93,7 @@ function App() {
           {`TUI${env.version ? ` v${env.version}` : ""} [${headerPath(env.cwd || ".", env.version.length)}]`}
         </Text>
       </View>
-      <View class="border border-border focus-within:border-primary" style={{ paddingTop: 16, paddingBottom: 16 }}>
+      <View class="border border-border focus-within:border-primary">
         <View class="flex-row">
           <Each of={panes} key={(pane) => pane.name}>
             {(pane, index) => (
@@ -116,28 +116,9 @@ function App() {
         <If when={sidebar.present()}>
           <ContextPane app={app} pane={sidebar} enterContent={focusContent} />
         </If>
-        <If
-          when={compact()}
-          else={
-            <View class="flex-1 flex-row gap-1">
-              <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
-              <If when={screen() !== "convert" || (app.optionsOpen() && app.source())}>
-                <Inspector app={app} />
-              </If>
-            </View>
-          }
-        >
-          <If
-            when={screen() === "convert" || screen() === "jobs"}
-            else={
-              <Scroll class="flex-1">
-                <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
-                <Inspector app={app} />
-              </Scroll>
-            }
-          >
-            <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
-          </If>
+        <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
+        <If when={!compact() && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
+          <Inspector app={app} />
         </If>
       </View>
 
@@ -170,5 +151,3 @@ function App() {
     </View>
   );
 }
-
-mount(App);

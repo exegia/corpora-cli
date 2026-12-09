@@ -1,5 +1,5 @@
 // What `corpora tui` passes the app through its environment.
-import process from "process";
+import process from "node:process";
 import type { Environment } from "./commands";
 
 export type SourceEntry = { name: string; size: number };
@@ -22,12 +22,7 @@ export function formatSize(bytes: number) {
 }
 
 export function environment(): AppEnvironment {
-  let env: Record<string, string> = {};
-  try {
-    env = process.env;
-  } catch {
-    // No process access on this platform: paths are used as typed.
-  }
+  const env = process.env;
   return {
     version: env.CORPORA_TUI_VERSION || "",
     files: workspaceFiles(env.CORPORA_TUI_SOURCES),

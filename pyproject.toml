@@ -33,8 +33,11 @@ pattern = "^(?P<version>\\d+\\.\\d+\\.\\d+)"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/corpora_cli"]
-# NSH writes its build state beside the terminal app; it is not source.
-exclude = ["src/corpora_cli/tui/.nsh", "src/corpora_cli/tui/.gitignore"]
+exclude = [
+    "src/corpora_cli/tui/node_modules",
+    "src/corpora_cli/tui/.*",
+    "src/corpora_cli/tui/**/*.test.ts*",
+]
 
 [dependency-groups]
 dev = [

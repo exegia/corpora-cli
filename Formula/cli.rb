@@ -8,7 +8,7 @@
 #
 # The corpora-core tools the commands run (the converters, corpora-validate)
 # are separate and are not installed by this formula; neither are the
-# optional NSH (`corpora tui`) and Rex (`corpora rex`) tools.
+# optional Bun (`corpora tui`) and Rex (`corpora rex`) tools.
 #
 # `url` points at this repo's own release-tag tarball; the tag's VERSION
 # file is the package version (hatch reads it), so the tarball builds the
