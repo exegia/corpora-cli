@@ -9,7 +9,7 @@ type Widget = {
   children?: JSX.Element; class?: string; classList?: Record<string, boolean>;
   style?: { width?: number | string; color?: string; cursor?: string };
   accessibilityLabel?: string; ref?: (ref: ViewRef) => void;
-  focusable?: boolean; selected?: boolean; disabled?: boolean; busy?: boolean; role?: string;
+  focusable?: boolean; tabStop?: boolean; selected?: boolean; disabled?: boolean; busy?: boolean; role?: string;
   captureKeys?: string[] | "none";
   onKeyDown?: (event: { key: string; defaultPrevented: boolean }) => void;
   onPress?: () => void;
@@ -44,7 +44,8 @@ function attach(node: Renderable, props: Widget) {
 }
 function focusOrder(root: Renderable): Renderable[] {
   if (!root.visible) return [];
-  const items = controls.has(root) && root.focusable && !controls.get(root)?.disabled ? [root] : [];
+  const control = controls.get(root);
+  const items = control && root.focusable && !control.disabled && control.tabStop !== false ? [root] : [];
   return items.concat(root.getChildren().flatMap(focusOrder));
 }
 export function installNavigation(shortcuts: Record<string, () => void>) {
@@ -139,8 +140,13 @@ export function View(props: Widget) {
       if (!props.disabled && props.onPress) { node()?.focus(); props.onPress(); event.stopPropagation(); }
     }}>{props.children}</box>;
 }
-export function Scroll(props: Widget) {
-  return <scrollbox flexGrow={1} flexBasis={0} minHeight={0} focusable={false} scrollX={false}>{props.children}</scrollbox>;
+export function Scroll(props: Widget & { keyboard?: boolean; resetKey?: string }) {
+  let box: ScrollBoxRenderable;
+  createEffect(() => { if (props.resetKey) box?.scrollTo(0); });
+  return <scrollbox ref={node => {
+    box = node;
+    if (props.keyboard) attach(node, {});
+  }} flexGrow={1} flexBasis={0} minHeight={0} focusable={!!props.keyboard} scrollX={false}>{props.children}</scrollbox>;
 }
 export function Text(props: Widget) {
   const names = () => classes(props);
@@ -154,8 +160,8 @@ export function Text(props: Widget) {
     {props.children}
   </text>;
 }
-export function Button(props: Widget) {
-  return <View {...props} focusable class={(props.class || "") + " focus:bg-pane-selection"}>{props.children}</View>;
+export function Button(props: Widget & { highlightFocus?: boolean }) {
+  return <View {...props} focusable class={(props.class || "") + (props.highlightFocus === false ? "" : " focus:bg-pane-selection")}>{props.children}</View>;
 }
 export function Checkbox(props: Widget & {checked: boolean; onChange: (event: {checked: boolean}) => void}) {
   return <Button {...props} class="flex-row gap-1" onPress={() => props.onChange({checked: !props.checked})}>

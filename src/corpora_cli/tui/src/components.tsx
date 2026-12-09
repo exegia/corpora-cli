@@ -149,10 +149,10 @@ export function Prompt(props: { children: JSX.Element; background?: string }) {
 
 function conversionStatus(outcome: string) {
   switch (outcome) {
-    case "succeeded": return { label: "✓ Succeeded", style: "bg-background text-success font-bold" };
-    case "failed": return { label: "✗ Failed", style: "bg-background text-destructive font-bold" };
-    case "cancelled": return { label: "− Cancelled", style: "bg-background text-secondary font-bold" };
-    default: return { label: outcome, style: "bg-background text-foreground" };
+    case "succeeded": return { label: "✓ Succeeded", style: "text-success font-bold" };
+    case "failed": return { label: "✗ Failed", style: "text-destructive font-bold" };
+    case "cancelled": return { label: "− Cancelled", style: "text-secondary font-bold" };
+    default: return { label: outcome, style: "text-foreground" };
   }
 }
 

@@ -1,4 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { run } from "./src/process";
 import { Renderable, TextRenderable } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "./App";
@@ -116,7 +120,9 @@ afterEach(async () => {
   for (const session of sessions.splice(0)) await session.dispose();
 });
 
-async function openFaked(fixture = fakes, width = 128, height = 48) {
+type Fixture = { files: typeof fakes.files; run: (cmd: string, args: string[]) => ReturnType<typeof fakes.run> | ReturnType<typeof run> };
+
+async function openFaked(fixture: Fixture = fakes, width = 128, height = 48) {
   for (const session of sessions.splice(0)) await session.dispose();
   const runtime = {
     environment: () => ({
@@ -167,10 +173,15 @@ async function openFaked(fixture = fakes, width = 128, height = 48) {
       await focus(selector);
       await keyboard.press("enter");
     },
-    async waitFor(selector: string) {
+    async waitFor(selector: string, timeoutMs = 0) {
       const label = selector.replace(/^(label|text):/, "");
       try {
-        await session.waitFor(() => Boolean(find(selector)) || captureCharFrame().includes(label));
+        const visible = () => Boolean(find(selector)) || captureCharFrame().includes(label);
+        if (timeoutMs) {
+          const deadline = Date.now() + timeoutMs;
+          while (!visible() && Date.now() < deadline) { await Bun.sleep(15); await renderOnce(); }
+        }
+        await session.waitFor(visible);
       } catch (error) {
         throw new Error("Missing " + selector + "\n" + captureCharFrame(), { cause: error });
       }
@@ -453,7 +464,7 @@ for (const width of [128, 97]) {
 }
 
 for (const [width, height] of [[128, 40], [80, 24]]) {
-  test(`Completed selects conversions and activates footer actions at ${width}×${height}`, async () => {
+  test(`Completed selects conversions and separates dataset and path validation at ${width}×${height}`, async () => {
     const fixture = { ...fakes, run: (_command: string, args: string[]) => {
       let data: Record<string, unknown> = {};
       if (args[1] === "list") data = { rows: [
@@ -488,19 +499,20 @@ for (const [width, height] of [[128, 40], [80, 24]]) {
     expect(app.renderer.currentFocusedRenderable?.id).toBe("label:good.epub");
     expect(app.layout("Retry")).toBeUndefined();
     const open = app.layout("Open dataset")!;
-    const validate = app.layout("Validate")!;
-    expect(open.y).toBe(validate.y);
+    const validate = app.layout("Validate dataset")!;
+    expect(validate.y).toBeLessThan(app.layout("Saved job ID")!.y);
+    expect(app.layout("Validate by path")!.y).toBe(open.y);
     expect(open.y).toBeGreaterThan(app.layout("Saved job ID")!.y);
     expect(open.y + open.height).toBeLessThanOrEqual(height);
     await app.mockMouse.click(open.x + 1, open.y + 1);
-    await app.waitFor("text:Load sections");
+    await app.waitFor("text:TF hierarchy");
     await app.press("← Completed");
-    await app.press("Validate");
+    await app.press("Validate dataset");
     await app.waitFor("text:[!] Corpus validation failed");
     if (height >= 40) expect(app.texts()).toContain("Missing feature");
     await app.press("← Completed");
     await app.waitFor("text:✓ Succeeded");
-    expect(app.texts()).toContain("Validate");
+    expect(app.texts()).toContain("Validate dataset");
   });
 }
 
@@ -606,3 +618,79 @@ test("validation inspector renders each check outcome on the workspace backgroun
     setColorScheme(initialTheme);
   }
 });
+
+async function withCheckoutCLI(check: (executable: string) => Promise<void>) {
+  const previous = process.env.PATH;
+  const root = resolve(import.meta.dir, "../../..");
+  const python = Bun.spawnSync(["uv", "run", "--project", root, "python", "-c",
+    "import sys; print(sys.prefix)"]);
+  expect(python.exitCode).toBe(0);
+  process.env.PATH = join(python.stdout.toString().trim(), "bin") + ":" + previous;
+  try { await check(join(python.stdout.toString().trim(), "bin/corpora")); } finally { process.env.PATH = previous; }
+}
+
+async function clickControl(app: Awaited<ReturnType<typeof openFaked>>, label: string) {
+  await app.waitFor(label, 5000);
+  const control = app.layout(label)!;
+  await app.mockMouse.click(control.x + 1, control.y);
+  await app.renderOnce();
+}
+
+test("Completed uses Core section browsing for datasets without an EPUB export at 80×24", async () => {
+  const path = await mkdtemp(join(tmpdir(), "corpora-tree-"));
+  try {
+    await withCheckoutCLI(async () => {
+      const app = await openFaked({ ...fakes, run: (cmd, args) => {
+        if (args[0] !== "tui-history") return fakes.run(cmd, args);
+        return { code: 0, stderr: "", stdout: JSON.stringify(args[1] === "open" ? { path } : {
+          rows: [{ id: "test", source: "pages.tei", path, outcome: "succeeded", job: "" }],
+        }) };
+      } }, 80, 24);
+      await app.press("Completed");
+      await clickControl(app, "pages.tei");
+      await app.waitFor("Chapter 1", 5000);
+      await app.press("Chapter 1");
+      await app.waitFor("text:ch 1 1  In the beginning");
+      await app.press("text:ch 1 1  In the beginning");
+      await app.waitFor("text:lemma: in");
+    });
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+const bible = process.env.CORPORA_TEST_BIBLE_BUNDLE;
+test.skipIf(!bible)("browse two original Bible pages and their TF headings from local history", async () => {
+  await withCheckoutCLI(async executable => {
+    const app = await openFaked({ files: [], run: (_, args) => run(executable, args, { timeoutMs: 10000 }) }, 120, 45);
+    await app.press("Completed");
+    const source = basename(bible!).replace(/-tf$/, ".epub");
+    await app.waitFor("Dataset: " + bible, 5000);
+    await clickControl(app, source);
+    const first = "document OEBPS/Text/section-0001.html #252117";
+    const second = "document OEBPS/Text/section-0002.html #252118";
+    await clickControl(app, first);
+    await app.waitFor("Node #252117 · Original EPUB XHTML", 5000);
+    expect(app.texts()).toContain("WWW.THEVERYFIRSTBIBLE.ORG");
+    await clickControl(app, "body #252124");
+    await clickControl(app, "h1 THE VERY FIRST BIBLE #252130");
+    await app.waitFor("semantic_label: THE VERY FIRST BIBLE", 5000);
+    await app.press("Show HTML");
+    expect(app.texts()).toContain("auto_bookmark_table_of_contents_2");
+    await clickControl(app, first); // Collapse the first document to reach the next page.
+    await app.press("Read text");
+    await clickControl(app, second);
+    await app.waitFor("Node #252118 · Original EPUB XHTML", 5000);
+    expect(app.texts()).toContain("THE GOSPEL OF THE LORD JESUS CHRIST");
+    expect(app.texts()).not.toContain("WWW.THEVERYFIRSTBIBLE.ORG");
+    await app.keyboard.press("right"); // Body of the second document.
+    await app.keyboard.press("right"); // Expand it.
+    await clickControl(app, "h1 THE EVANGELICON #252237");
+    await app.waitFor("semantic_label: THE EVANGELICON", 5000);
+    await app.press("Show HTML");
+    expect(app.texts()).toContain("P_Heading_1");
+    expect(app.texts()).toContain("source_member: OEBPS/Text/section-0002.html");
+    await app.setViewport(80, 24);
+    await app.press("Node features");
+    expect(app.texts()).toContain("TF features");
+    expect(app.texts()).toContain("otype: element");
+  });
+}, 30000);

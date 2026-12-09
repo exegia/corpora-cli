@@ -14,6 +14,7 @@ type Row = {
   outcome?: string;
   selected: boolean;
   activate: () => void;
+  open?: () => void;
   followFocus?: boolean;
 };
 
@@ -34,6 +35,7 @@ export function createContextPane(app: Store) {
           id: row.id, text: (row.source || row.path || row.job).split("/").pop() || row.id,
           outcome: row.outcome, selected: row.id === app.resultId(),
           followFocus: true, activate: () => app.selectResult(row),
+          open: () => { app.selectResult(row); if (row.outcome === "succeeded") void app.openResult("browse"); },
         }));
       case "browse":
         return app.sections().map(row => ({
@@ -101,13 +103,14 @@ export function ContextPane(props: { app: Store; pane: ReturnType<typeof createC
             >
               <Button
                 ref={node => pane.refs.set(id, node)}
-                onPress={() => row().activate()}
+                onPress={() => (row().open ?? row().activate)()}
                 accessibilityLabel={row().label || row().text}
                 selected={selected()}
+                highlightFocus={app.screen() !== "jobs"}
                 disabled={(app.screen() === "jobs" || app.screen() === "browse") && app.busy()}
-                class={app.screen() === "convert" ? "px-1 selected:bg-muted" : "px-1 hover:bg-muted focus:bg-accent selected:bg-pane-selection"}
+                class={app.screen() === "jobs" ? "px-1" : app.screen() === "convert" ? "px-1 selected:bg-muted" : "px-1 hover:bg-muted focus:bg-accent selected:bg-pane-selection"}
               >
-                <Text class={selected() ? "text-pane-selection-foreground" : "text-foreground"}>{row().text}</Text>
+                <Text class={selected() ? (app.screen() === "jobs" ? "text-primary font-bold underline" : "text-pane-selection-foreground") : "text-foreground"}>{row().text}</Text>
                 <If when={row().outcome}>{outcome => <ConversionStatus outcome={outcome()} />}</If>
                 <If when={row().detail}>
                   <Text class={row().selected ? "text-pane-selection-foreground" : "text-muted"}>{row().detail}</Text>

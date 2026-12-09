@@ -12,7 +12,13 @@ export function JobsScreen(props: { app: Store }) {
       <If when={app.historyWarning()}><Text class="text-destructive">{app.historyWarning()}</Text></If>
       <If when={!app.results().length}><Text class="text-muted-foreground">No completed conversions yet.</Text></If>
       <If when={app.selectedResult()}>{(row) => <View class="gap-1">
-        <ConversionStatus outcome={row().outcome} />
+        <View class="flex-row items-center gap-2">
+          <ConversionStatus outcome={row().outcome} />
+          <If when={row().outcome === "succeeded"}>
+            <Button accessibilityLabel="Validate dataset" disabled={app.busy()} onPress={() => app.openResult("validate")}
+              class="bg-muted px-1"><Text class="text-primary font-bold">[ Validate dataset ]</Text></Button>
+          </If>
+        </View>
         <If when={row().path}><Text>{`Dataset: ${row().path}`}</Text></If>
         <Text>{`${row().remote ? "Reopened" : "Finished"}: ${row().time}`}</Text>
         <If when={row().source}><Text>{row().source}</Text></If>
@@ -44,7 +50,6 @@ export function JobActions(props: { app: Store }) {
   return <View class="flex-row flex-wrap px-1 gap-1">
     <If when={app.selectedResult()?.outcome === "succeeded"}>
       <JobAction title="Open dataset" busy={app.busy} onPress={() => app.openResult("browse")} />
-      <JobAction title="Validate" busy={app.busy} onPress={() => app.openResult("validate")} />
     </If>
     <If when={app.selectedResult()?.request && app.selectedResult()?.outcome !== "succeeded"}>
       <JobAction title="Retry" busy={app.busy} onPress={app.retryResult} />

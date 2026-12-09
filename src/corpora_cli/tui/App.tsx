@@ -6,6 +6,7 @@ import { ScreenTab } from "./src/components";
 import { Inspector } from "./src/Inspector";
 import { compact, headerPath } from "./src/layout";
 import { JobActions, SavedJobPrompt } from "./src/screens/JobsScreen";
+import { DatasetScreen } from "./src/screens/DatasetScreen";
 import { MainPanel } from "./src/MainPanel";
 import { ContextPane, createContextPane } from "./src/ContextPane";
 import { createStore, type Screen, type Store } from "./src/store";
@@ -68,6 +69,7 @@ export function App(props: { store?: Store } = {}) {
     { name: "queue", title: "Queue" },
     { name: "jobs", title: "Completed" },
   ] as const;
+  const datasetOpen = () => screen() === "browse" && app.scoped() && !app.sectionBrowser();
   const currentPane = () => screen() === "browse" || screen() === "validate" ? "jobs" : screen();
   const tabs = new Map<Screen, ViewRef>();
   let panel: ViewRef | undefined;
@@ -113,12 +115,15 @@ export function App(props: { store?: Store } = {}) {
         </View>
       </View>
       <View class="flex-1 flex-row">
-        <If when={sidebar.present()}>
-          <ContextPane app={app} pane={sidebar} enterContent={focusContent} />
-        </If>
-        <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
-        <If when={!compact() && screen() !== "jobs" && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
-          <Inspector app={app} />
+        <If when={datasetOpen()}><DatasetScreen app={app} /></If>
+        <If when={!datasetOpen()}>
+          <If when={sidebar.present()}>
+            <ContextPane app={app} pane={sidebar} enterContent={focusContent} />
+          </If>
+          <MainPanel app={app} panelRef={panelRef} sidebar={sidebar} />
+          <If when={!compact() && screen() !== "jobs" && (screen() !== "convert" || (app.optionsOpen() && app.source()))}>
+            <Inspector app={app} />
+          </If>
         </If>
       </View>
 

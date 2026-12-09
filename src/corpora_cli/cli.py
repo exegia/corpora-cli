@@ -825,6 +825,18 @@ def _optional_tool():
         raise typer.Exit(2) from exc
 
 
+@app.command("tui-dataset", hidden=True)
+def tui_dataset(path: Path) -> None:
+    """Serve the terminal browser's local TF node requests."""
+    from corpora_cli.tui_dataset import serve
+
+    try:
+        with _core_errors(True):
+            serve(path)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise _refuse(str(error), "dataset_error", True) from error
+
+
 @app.command("tui-history", hidden=True)
 def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> None:
     """Private adapter for the terminal app's conversion history."""

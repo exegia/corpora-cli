@@ -64,6 +64,7 @@ export function createStore(runtime = { environment, run, runLines }) {
   const selectedResult = () => results().find(row => row.id === resultId());
   const historyWarning = signal("");
   const scoped = signal(false);
+  const sectionBrowser = signal(false);
   function selectResult(row: HistoryRow) {
     resultId.set(row.id);
     lookupId.set(row.job);
@@ -297,10 +298,12 @@ export function createStore(runtime = { environment, run, runLines }) {
       const data = unsaved.has(row.id) ? { path: row.path } : await history("open", JSON.stringify({ id: row.id }));
       setCorpus(String(data.path));
       scoped.set(true);
+      sectionBrowser.set(false);
+      status.set("");
+      failed.set(false);
       screen.set(next);
       busy.set(false);
-      if (next === "browse") browse();
-      else validate();
+      if (next === "validate") validate();
     } catch (error) {
       if (next === "validate") await saveVerdict({ error: String(error) }, row.id);
       finish(String(error), true);
@@ -421,6 +424,7 @@ export function createStore(runtime = { environment, run, runLines }) {
     switch (screen()) {
       case "convert": return ["o      Browse files", "Space  Toggle file", ...(selected().length ? ["c      Convert → TF"] : []), "/      Filter"];
       case "queue": return failure() ? ["r      Retry job", "l      Toggle log"] : ["l      Toggle log"];
+      case "browse": return scoped() ? ["↑/↓  Select node", "←/→  Collapse/expand", "Tab  Preview controls"] : ["Enter  Inspect"];
       case "validate": return ["v      Validate", "3      Completed"];
       default: return ["Tab    Switch control", "Enter  Inspect"];
     }
@@ -432,7 +436,7 @@ export function createStore(runtime = { environment, run, runLines }) {
     screen, busy, status, failed, filterOpen, helpOpen, phase, attempt, failure, running, runTarget,
     stages, stageNumber, showLog, filter, selected, pending, previewSource, queuedPreview, batchCount, results, usePane,
     source, output, repair, optionsOpen, lookupId, isEpub, saveJob, jobId, archive, log,
-    corpus, setCorpus, resultId, selectResult: (row: HistoryRow) => { if (!busy()) selectResult(row); }, selectedResult, historyWarning, scoped, openResult, retryResult, otherCorpus, verdict, sections, nodeTypes, passages, passagesOf, node,
+    corpus, setCorpus, resultId, selectResult: (row: HistoryRow) => { if (!busy()) selectResult(row); }, selectedResult, historyWarning, scoped, sectionBrowser, openResult, retryResult, otherCorpus, verdict, sections, nodeTypes, passages, passagesOf, node,
     context, destination, selectedFile, heading, shortcuts,
     finish, retry, convert, validate, browse, open, inspect, checkJob, downloadJob, navigate, toggleFile, toggleTheme,
   };

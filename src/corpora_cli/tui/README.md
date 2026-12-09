@@ -56,4 +56,8 @@ repository root).
 Keep logic that does not need the UI in `src/commands.ts`, where
 `App.test.tsx` can test it directly.
 
-In **Completed**, choose a converted dataset and press **Validate** to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. Use **Validate by path** in Completed to enter a bundle directory, TF ZIP or .corpus file. Completed persists TUI attempts in `$XDG_STATE_HOME/corpora/tui` (default `~/.local/state/corpora/tui`). To look up a saved EPUB job while signed in, enter its ID in Completed and press Enter.
+In **Completed**, click a successful conversion or highlight it and press Enter. For a local Core EPUB v2 bundle, the tree shows the documents and elements in the Core export, with their TF node IDs. Use ↑/↓ to select a row and ←/→ to collapse or expand it. Click a branch to toggle it. **Show more…** continues a long list. Other datasets open the section, passage and node views provided by Core.
+
+The preview shows the selected node’s Core reading text. **Show HTML** displays retained XHTML at the source location recorded by Core, including original attributes and nested elements. Repaired source is labeled separately. **Node features** shows values from Core’s node reader. Install `corpora-validate` on PATH or set `CORPORA_CORE_PYTHON` to its Python interpreter. Text and markup previews show up to 4,000 characters. **← Completed** returns to the conversion details.
+
+In **Completed**, choose a converted dataset and press **Validate dataset** in its details to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. Use **Validate by path** in Completed to enter a bundle directory, TF ZIP or .corpus file. Completed persists TUI attempts in `$XDG_STATE_HOME/corpora/tui` (default `~/.local/state/corpora/tui`). To look up a saved EPUB job while signed in, enter its ID in Completed and press Enter.
