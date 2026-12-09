@@ -376,3 +376,14 @@ pass `--yes` in scripts and CI.
 ## License
 
 [MIT](/LICENSE)
+
+### Release demos
+
+Each published GitHub Release gets a `corpora-cli-demos.zip` asset containing
+six CLI screenshots, the EPUB conversion GIF, the reference GIF and its
+transcript. The workflow runs against the release commit. Rerun it to replace
+the archive on that release.
+
+For a local preview, run `make docs` with uv, VHS, zip, the Core EPUB tools and
+Google Sans Code installed. It prints the temporary archive path. The generator
+and its fixtures live in `.github/scripts/release-demos/`.

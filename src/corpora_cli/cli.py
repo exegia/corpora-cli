@@ -4,9 +4,9 @@
 (`epub-to-tf`, `tei-to-tf`, `pdf-to-tf` and their Rust checkers) and
 publishes the Text-Fabric bundle directory they write. Those executables are
 not bundled with this package: each is found through its ``CORPORA_*_BIN``
-variable or on ``PATH`` (see `corpora_cli.epub_runtime` and
-`corpora_cli.core_tools`). EPUB sources run through the sidecar's job
-pipeline; TEI and PDF sources run the core command directly.
+variable or on ``PATH`` (see `corpora_cli.conversion.runtime`).
+EPUB sources run through the sidecar's job pipeline. TEI and PDF sources run
+the Core command directly.
 
 ``validate`` and ``show`` come from core's ``corpus-validate`` package
 (`corpora_cli.core_archive`): validation through its ``corpora-validate``
@@ -81,8 +81,13 @@ except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
 from corpora_cli import core_archive, core_tools, ui, workspace
-from corpora_cli.epub_handoff import HandoffError, handoff, read_owner_job
-from corpora_cli.epub_runtime import DEFAULT_MAX_SLOTS
+from corpora_cli.conversion.handoff import HandoffError, handoff, read_owner_job
+from corpora_cli.conversion.runner import run_converter
+from corpora_cli.conversion.runtime import (
+    DEFAULT_MAX_SLOTS,
+    discover_pdf_runtime,
+    discover_tei_converter,
+)
 from corpora_cli.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
@@ -124,7 +129,7 @@ def doc4cf(
     if tool is None:
         raise typer.BadParameter("Install corpora-doc4cf or set CORPORA_DOC4CF_BIN")
     tf = source / "tf" if (source / "tf" / "otype.tf").is_file() else source
-    code = core_tools.run_converter(
+    code = run_converter(
         [tool, operation, tf, output, *ctx.args], lambda line: typer.echo(line, err=True)
     )
     if code:
@@ -305,7 +310,7 @@ def _run_core_converter(argv: list[str | Path], output: Path, label: str) -> Non
     is removed here. What is left behind is reported instead.
     """
     try:
-        code = core_tools.run_converter(argv, ui.note)
+        code = run_converter(argv, ui.note)
     except KeyboardInterrupt:
         if output.exists():
             ui.warn(f"interrupted: incomplete output left at {output}")
@@ -437,7 +442,7 @@ def convert(
         raise ui.fail(f"{target} already exists — the output must be a new directory.")
 
     if resolved_format is ConvertFormat.TEI:
-        converter = core_tools.discover_tei_converter()
+        converter = discover_tei_converter()
         if converter is None:
             ui.error("The TEI conversion tool (tei-to-tf) is not installed.")
             ui.note(_CORE_TOOLS_HINT)
@@ -450,7 +455,7 @@ def convert(
 
     if max_slots is not None:
         raise ui.fail("--max-slots applies to EPUB and TEI sources only.")
-    runtime = core_tools.discover_pdf_runtime(extractor_supplied="--extractor" in passthrough)
+    runtime = discover_pdf_runtime(extractor_supplied="--extractor" in passthrough)
     if runtime is None:
         ui.error("The PDF conversion tools (pdf-to-tf, corpora-pdf-extract) are not installed.")
         ui.note(_CORE_TOOLS_HINT)

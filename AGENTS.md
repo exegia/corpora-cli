@@ -35,5 +35,5 @@ from planned integrations.
   guide change in [corpora-docs](https://github.com/exegia/corpora-docs) alongside
   development. Whenever a new feature merges to production, update its CLI section
   with the released behavior and examples, link the production merge and verify the
-  published page. Run `make docs` to regenerate terminal previews in `recordings/`
-  and copy the changed media into the central site's `docs/public/images/cli/`.
+  published page. The Release demos workflow generates the preview archive. Use `make docs`
+  for a local copy and use the released assets for central guide changes.
