@@ -58,6 +58,7 @@ export function Field(props: {
   value: () => string;
   onChange: (v: string) => void;
   placeholder: string;
+  disabled?: boolean;
   hint?: string;
 }) {
   return (
@@ -69,6 +70,7 @@ export function Field(props: {
         </If>
       </View>
       <Input
+        disabled={props.disabled}
         value={props.value()}
         onChange={({ value }) => props.onChange(value)}
         placeholder={props.placeholder}

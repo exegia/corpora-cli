@@ -74,6 +74,19 @@ export function createStore() {
   const passagesOf = signal("");
   const node = signal<string[]>([]);
 
+  function setCorpus(path: string) {
+    if (path === corpus()) return;
+    corpus.set(path);
+    verdict.set(null);
+    sections.set([]);
+    nodeTypes.set([]);
+    passages.set([]);
+    passagesOf.set("");
+    node.set([]);
+    status.set("");
+    failed.set(false);
+  }
+
   function pickSource(value: string) {
     selected.set([]); source.set(value); jobId.set("");
     if (!busy()) status.set("");
@@ -98,7 +111,7 @@ export function createStore() {
       const result = await run("corpora", args, { timeoutMs: TEN_MINUTES });
       const outcome = readOutcome(result.code, result.stdout, result.stderr);
       if (!outcome.ok || outcome.data === null) return finish(outcome.message, true);
-      finish(done(outcome.data), false);
+      finish(done(outcome.data), result.code !== 0 || outcome.data.valid === false);
     } catch (error) {
       finish(String((error as Error)?.message ?? error), true);
     }
@@ -153,7 +166,8 @@ export function createStore() {
     paths.dismissCompletion();
     screen.set("queue");
     function succeeded(job: string, message: string) {
-      corpus.set(target);
+      setCorpus(target);
+      verdict.set(null);
       lookupId.set(job);
       results.update(rows => [{ path: target, job }, ...rows.filter(row => row.path !== target)]);
       finish(message, false);
@@ -206,19 +220,29 @@ export function createStore() {
     });
   }
 
+  function validateResult() {
+    if (busy()) return;
+    const dataset = results().find(row => row.path === corpus()) ?? results()[0];
+    if (!dataset) return;
+    setCorpus(dataset.path);
+    navigate("validate");
+    validate();
+  }
+
   function validate() {
+    if (busy()) return;
     if (corpus().trim() === "") return finish("Name a corpus: a bundle directory or an archive.", true);
     verdict.set(null);
     if (usePane()) {
       const args = inRexPane(validateArgs(corpus(), env), "validate");
       status.set("Validating in a Rex pane…");
       return stream(args, (code) =>
-        finish(code === 0 ? "Valid (see the pane below)." : `Not valid (exit ${code}; see the pane).`, code !== 0),
+        finish(code === 0 ? "Valid (see the pane below)." : code === 1 ? "Validation: INVALID (see the pane below)." : `Validation could not finish (exit ${code}; see the pane).`, code !== 0),
       );
     }
     query(validateArgs(corpus(), env), (data) => {
+      if (typeof data.valid !== "boolean") throw new Error("Validator returned no verdict.");
       verdict.set(data);
-      failed.set(data.valid !== true);
       return data.valid === true ? "Validation: valid" : "Validation: INVALID";
     });
   }
@@ -311,7 +335,7 @@ export function createStore() {
     screen, busy, status, failed, filterOpen, helpOpen, phase, attempt, failure, running, runTarget,
     stages, stageNumber, showLog, filter, selected, pending, batchCount, results, usePane,
     source, output, repair, optionsOpen, lookupId, isEpub, saveJob, jobId, archive, log,
-    corpus, verdict, sections, nodeTypes, passages, passagesOf, node,
+    corpus, setCorpus, validateResult, verdict, sections, nodeTypes, passages, passagesOf, node,
     context, destination, selectedFile, heading, shortcuts,
     finish, retry, convert, validate, browse, open, inspect, checkJob, downloadJob, navigate, toggleFile, toggleTheme,
   };
