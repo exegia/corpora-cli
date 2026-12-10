@@ -3,9 +3,8 @@
 Request validation, format inference and exit codes, exercised through
 `main()` with argv lists, never a subprocess. Each subpackage keeps its own
 tests beside it: the conversion paths are in `conversion/tests/test_convert.py`
-and the TEI coverage report in `validation/tests/test_tei.py`. Validation and
-the Context-Fabric read views are in `test_core_archive.py` here. Those use
-stand-in corpora-core commands.
+and validation, the TEI coverage report and the Context-Fabric read views in
+`validation/tests`. Those use stand-in corpora-core commands.
 """
 
 import sys
@@ -116,6 +115,12 @@ class TestRetiredCommands:
     def test_library_is_gone_with_corpora_py(self, capsys):
         with pytest.raises(SystemExit) as excinfo:
             cli.main(["library", "list"])
+        assert excinfo.value.code == 2
+        assert "No such command" in capsys.readouterr().err
+
+    def test_rex_is_gone_with_its_scripts(self, capsys):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main(["rex", "workspace"])
         assert excinfo.value.code == 2
         assert "No such command" in capsys.readouterr().err
 

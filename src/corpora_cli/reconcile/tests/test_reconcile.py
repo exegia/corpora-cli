@@ -11,6 +11,7 @@ misses and pairwise comparison catches.
 
 import json
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -39,11 +40,11 @@ kiwi lemon mango nectar olive peach quince raspberry strawberry tangerine ugli v
 walnut xigua yam zucchini almond basil clove dill endive fennel ginger horseradish
 """
 
-WORDS = TWOLEVEL_MD.replace("#", "").split()
-WORDS = [w for w in WORDS if w.islower()]  # bodies only, 60 words
+# Bodies only, 60 words.
+WORDS = [w for w in TWOLEVEL_MD.replace("#", "").split() if w.islower()]
 
 
-def _tf(header: str, meta: list[str], lines: list[str]) -> str:
+def _tf(header: str, meta: Sequence[str], lines: Sequence[str]) -> str:
     return "\n".join([header, *meta, "", *lines]) + "\n"
 
 

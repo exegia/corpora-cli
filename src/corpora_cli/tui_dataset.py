@@ -11,7 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from xml.parsers import expat
 
-from corpora_cli import core_archive
+from corpora_cli.validation import core
 
 PAGE_SIZE = 48
 PREVIEW_LENGTH = 4000
@@ -131,9 +131,9 @@ class ExportedPages:
     def detail(self, node):
         warning = ""
         try:
-            data = core_archive.read(self.archive, "node", node=node)
+            data = core.read(self.archive, "node", node=node)
             features = {"otype": data["otype"], **data["features"]}
-        except core_archive.CoreUnavailableError as error:
+        except core.CoreUnavailableError as error:
             features = {}
             warning = str(error)
         root, start, end = self.excerpts[node]
@@ -179,7 +179,7 @@ def serve(path: Path):
     if manifest.get("format") != "corpora-epub-to-tf/2":
         print(json.dumps({"rows": [], "more": None, "sectionBrowser": True}), flush=True)
         return
-    with core_archive.staged(path) as staged:
+    with core.staged(path) as staged:
         pages = ExportedPages(path, manifest, staged.path)
         for line in sys.stdin:
             request = json.loads(line)

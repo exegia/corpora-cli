@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from corpora_cli import cli, core_archive
+from corpora_cli import cli
+from corpora_cli.validation.core import discover_core_python
 
 VALIDATOR = """
 import json, pathlib, sys, zipfile
@@ -317,11 +318,11 @@ class TestDiscovery:
         monkeypatch.setenv("CORPORA_VALIDATE_BIN", str(validator))
         monkeypatch.delenv("CORPORA_CORE_PYTHON", raising=False)
 
-        assert core_archive.discover_core_python() == interpreter
+        assert discover_core_python() == interpreter
 
     def test_a_shell_wrapper_validator_names_no_interpreter(self, tmp_path, monkeypatch):
         wrapper = _script(tmp_path / "corpora-validate", "exec true\n", interpreter="/bin/sh")
         monkeypatch.setenv("CORPORA_VALIDATE_BIN", str(wrapper))
         monkeypatch.delenv("CORPORA_CORE_PYTHON", raising=False)
 
-        assert core_archive.discover_core_python() is None
+        assert discover_core_python() is None

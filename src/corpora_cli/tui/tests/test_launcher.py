@@ -1,56 +1,29 @@
-"""`corpora tui` and `corpora rex`: launching the Ratatui app and Rex scripts.
-
-The app and Rex are stand-in scripts that record how they were called, so the
-tests pin the launch contract (arguments, environment, exit codes) without
-either tool installed.
-"""
+"""`corpora tui`: launching the Ratatui app."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 
-from corpora_cli import cli, workspace
-
-RECORDER = """#!/bin/sh
-{
-  printf 'argv:'; for a in "$@"; do printf '\\t%s' "$a"; done; printf '\\n'
-  printf 'cwd_env:%s\\n' "$CORPORA_TUI_CWD"
-  printf 'cwd:%s\\n' "$PWD"
-  printf 'path_head:%s\\n' "${PATH%%:*}"
-} >> "$FAKE_TOOL_LOG"
-exit "${FAKE_TOOL_EXIT:-0}"
-"""
-
-
-def _tool(path: Path) -> Path:
-    path.write_text(RECORDER, encoding="utf-8")
-    path.chmod(0o700)
-    return path
-
-
-def _log(path: Path) -> dict[str, str]:
-    return dict(line.split(":", 1) for line in path.read_text().splitlines())
+from corpora_cli import cli
+from corpora_cli.tests.recorder import calls, clean_environment, tool
+from corpora_cli.tools import corpora_command
+from corpora_cli.tui import launcher
 
 
 @pytest.fixture
 def log(tmp_path, monkeypatch) -> Path:
-    path = tmp_path / "tool.log"
-    monkeypatch.setenv("FAKE_TOOL_LOG", str(path))
-    for name in [n for n in os.environ if n.startswith(("CORPORA_", "REX_"))]:
-        monkeypatch.delenv(name)
-    return path
+    return clean_environment(tmp_path, monkeypatch)
 
 
 class TestTui:
     def test_the_app_is_started_with_this_cli_first_on_path(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(_tool(tmp_path / "corpora-ratatui")))
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(tool(tmp_path / "corpora-tui")))
         monkeypatch.chdir(tmp_path)
         assert cli.main(["tui"]) == 0
-        recorded = _log(log)
+        recorded = calls(log)
         assert Path(recorded["cwd_env"]).resolve() == tmp_path.resolve()
-        assert recorded["path_head"] == str(workspace.corpora_command().parent)
+        assert recorded["path_head"] == str(corpora_command().parent)
 
     def test_file_browser_lists_supported_regular_sources(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -59,7 +32,7 @@ class TestTui:
             (tmp_path / name).write_bytes(b"123")
         (tmp_path / "private.txt").touch()
         (tmp_path / "folder.xml").mkdir()
-        assert json.loads(workspace.tui_environment()["CORPORA_TUI_SOURCES"]) == [
+        assert json.loads(launcher.tui_environment()["CORPORA_TUI_SOURCES"]) == [
             {"name": name, "size": 3} for name in names
         ]
 
@@ -83,13 +56,13 @@ class TestTui:
         assert cli.main(["tui-list-sources", "--", str(folder / "missing")]) == 2
 
     def test_the_apps_exit_status_is_the_commands(self, log, tmp_path, monkeypatch):
-        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(_tool(tmp_path / "corpora-ratatui")))
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", str(tool(tmp_path / "corpora-tui")))
         monkeypatch.setenv("FAKE_TOOL_EXIT", "3")
 
         assert cli.main(["tui"]) == 3
 
     def test_a_configured_binary_that_cannot_run_exits_2(self, log, monkeypatch, capsys):
-        monkeypatch.setenv("CORPORA_RATATUI_BIN", "/nonexistent/corpora-ratatui")
+        monkeypatch.setenv("CORPORA_RATATUI_BIN", "/nonexistent/corpora-tui")
 
         assert cli.main(["tui"]) == 2
 
@@ -113,78 +86,6 @@ class TestTui:
         assert "No such option: --renderer" in capsys.readouterr().err
 
     def test_the_crate_the_launcher_builds_ships_in_the_package(self):
-        assert (workspace.TUI_SOURCE / "Cargo.toml").is_file()
-        assert (workspace.TUI_SOURCE / "Cargo.lock").is_file()
-        assert (workspace.TUI_SOURCE / "src" / "main.rs").is_file()
-
-
-class TestRex:
-    @pytest.fixture
-    def rex(self, log, tmp_path, monkeypatch) -> Path:
-        monkeypatch.setenv("CORPORA_REX_BIN", str(_tool(tmp_path / "rex")))
-        monkeypatch.setenv("REX_BLOCK", "block:test")
-        monkeypatch.chdir(tmp_path)
-        return log
-
-    def _args(self, log: Path) -> tuple[list[str], dict]:
-        argv = _log(log)["argv"].split("\t")[1:]
-        assert argv[0] == "do"
-        assert argv[2] == "--args"
-        return argv, json.loads(argv[3])
-
-    def test_run_hands_the_command_to_the_run_script(self, rex, tmp_path):
-        assert cli.main(["rex", "run", "--where", "right", "validate", "book-tf", "--json"]) == 0
-
-        argv, payload = self._args(rex)
-        assert argv[1] == str(workspace.REX_SCRIPTS / "run.lua")
-        command = [str(workspace.corpora_command()), "validate", "book-tf", "--json"]
-        assert payload["argv"][-4:] == command
-        assert payload["where"] == "right"
-        assert payload["wait"] is True
-        assert payload["label"] == "corpora validate"
-        assert Path(payload["cwd"]).resolve() == tmp_path.resolve()
-
-    def test_core_tool_variables_travel_with_the_pane_command(self, rex, monkeypatch):
-        # A pane starts from the Rex server's environment, not this one.
-        monkeypatch.setenv("CORPORA_VALIDATE_BIN", "/opt/core/corpora-validate")
-
-        assert cli.main(["rex", "run", "--no-wait", "validate", "book-tf"]) == 0
-
-        _, payload = self._args(rex)
-        assert payload["wait"] is False
-        assert payload["argv"][0] == "/usr/bin/env"
-        assert "CORPORA_VALIDATE_BIN=/opt/core/corpora-validate" in payload["argv"]
-        assert payload["argv"][-2:] == ["validate", "book-tf"]
-
-    def test_the_panes_exit_status_is_the_commands(self, rex, monkeypatch):
-        monkeypatch.setenv("FAKE_TOOL_EXIT", "1")
-
-        assert cli.main(["rex", "run", "validate", "book-tf"]) == 1
-
-    def test_workspace_opens_the_terminal_app_beside_a_shell(self, rex):
-        assert cli.main(["rex", "workspace"]) == 0
-
-        argv, payload = self._args(rex)
-        assert argv[1] == str(workspace.REX_SCRIPTS / "workspace.lua")
-        assert payload["tui"][-1] == "tui"
-
-    def test_outside_a_rex_session_it_exits_2(self, rex, monkeypatch, capsys):
-        monkeypatch.delenv("REX_BLOCK")
-
-        assert cli.main(["rex", "run", "validate", "book-tf"]) == 2
-
-        assert "Rex session" in capsys.readouterr().err
-
-    def test_without_rex_it_exits_2(self, rex, monkeypatch, capsys):
-        monkeypatch.setenv("CORPORA_REX_BIN", "/nonexistent/rex")
-
-        assert cli.main(["rex", "workspace"]) == 2
-
-        assert "rex" in capsys.readouterr().err
-
-    def test_scripts_prints_where_the_lua_files_are(self, capsys):
-        assert cli.main(["rex", "scripts"]) == 0
-
-        directory = Path(capsys.readouterr().out.strip())
-        for script in ("run.lua", "workspace.lua", "actions.lua"):
-            assert (directory / script).is_file()
+        assert (launcher.TUI_SOURCE / "Cargo.toml").is_file()
+        assert (launcher.TUI_SOURCE / "Cargo.lock").is_file()
+        assert (launcher.TUI_SOURCE / "src" / "main.rs").is_file()
