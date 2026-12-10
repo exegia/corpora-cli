@@ -1,95 +1,65 @@
-# Corpora terminal app
+# Ratatui terminal app
 
-The [NSH](https://nsh.dev) app behind `corpora tui`. It runs the `corpora`
-command for every action and reads its results; it has no conversion or
-validation code of its own. Users reach it through `corpora tui`, which copies
-these sources to `~/.cache/corpora/tui-<version>/` (or `CORPORA_TUI_DIR`) and
-runs `nsh run App.tsx --target tui` there.
-
-## Prerequisites
-
-- `nsh` on `PATH` (or `CORPORA_NSH_BIN` set for `corpora tui`). Run
-  `nsh component` to check that the `tui` runtime is installed; commands that
-  need it add it themselves.
-- The CLI's development environment: `uv sync` at the repository root, so
-  `uv run` puts this checkout's `corpora` first on `PATH`.
-- Core executables (`epub-to-tf`, `corpora-validate`, …) only for the actions
-  that call them. See the main [README](../../../README.md#conversion-and-corpus-workflow).
-
-## Run in development
-
-Run the app from its sources to get hot reload on every save. From the
-repository root:
-
-```bash
-make tui-dev                        # typed paths resolve against the repository root
-make tui-dev TUI_CWD="$HOME/books"  # ...or against another directory
-make tui-dev NSH_ARGS="--fps -v"    # extra nsh flags: frame timings, host logs
+```sh
+corpora tui
 ```
 
-This runs the following, which you can also run by hand:
+The first launch builds the locked crate with Cargo in the user cache. Set
+`CORPORA_RATATUI_BIN` to an existing release binary to skip that build.
 
-```bash
-cd src/corpora_cli/tui
-CORPORA_TUI_CWD="$PWD" uv run nsh run App.tsx --target tui
-```
+The app invokes the shared CLI for source listing, conversion, history,
+validation, saved jobs and dataset browsing. Core supplies the conversion and
+dataset operations. The app uses Ratatui widgets and Crossterm keyboard, mouse
+and paste events.
 
-`uv run` puts the checkout's `corpora` on `PATH`; the app's `nsh.json` only
-allows it to execute `corpora`. `corpora tui` normally sets these variables
-itself, so set them by hand when running the app directly:
-
-| Variable | Purpose |
+| Where | Controls |
 | --- | --- |
-| `CORPORA_TUI_CWD` | Directory typed paths are read against. Unset, paths are used as typed. |
-| `CORPORA_TUI_SOURCES` | JSON list of `{"name", "size"}` shown as shortcuts in **Import**, e.g. `'[{"name":"book.epub","size":1048576}]'`. |
-| `CORPORA_TUI_VERSION` | Version shown in the header. |
-| `CORPORA_USER_TOKEN` | Signed-in user's access token; enables **Save progress and ZIP to my Corpora account**. |
-| `REX_BLOCK` / `REX_SESSION` | Set by Rex; enable **Run in a Rex pane**. |
+| Anywhere outside a text field | 1 Import, 2 Queue, 3 Completed, t theme, ? help. At the top of a pane, ↑ focuses the numbered tabs. Use ←/→ to switch tabs and ↓ to enter the section. Ctrl+C cancels a running conversion or exits the app. |
+| Import | Arrows and Space select files. o browses a directory, p edits a path with Tab completion, v shows options, c converts. |
+| Queue | Follow the current phase and log. l toggles the log, r retries a failed job. |
+| Completed | Arrows select a conversion. Enter opens a successful dataset, v validates it, p validates another path, j looks up a saved job, d downloads a bundle. |
+| Dataset | Arrows browse the tree. Enter expands a node. r shows reading text, h shows XHTML, f shows features. On macOS, w opens the selected EPUB document in a WebKit window. Drag across text to see the owning Core element IDs in the preview and highlight their visible tree rows. Right on a leaf focuses its preview; Left returns to the same node. Tab also switches panes. Escape returns to Completed. |
 
-Any variable the app reads must also be listed under
-`capabilities.process.env` in `nsh.json`.
+## Local measurements
 
-To check the app as users get it, stage and launch it from the CLI instead (no
-hot reload, since it runs a copy):
+These figures compare Ratatui with the OpenTUI app it replaced, which has since
+been removed from this repository; they are kept as the record of that choice.
 
-```bash
-make tui    # same as: uv run corpora tui
+Median of seven warm launches per renderer on an Apple M4 Max running macOS
+27.3. Both used the Python launcher, the same 128×40 pseudoterminal, the same
+converted *The Very First Bible* bundle, and the same isolated history record.
+The harness varied the run order. Dependency installation and compilation
+preceded the timed runs.
+
+| Measurement | OpenTUI | Ratatui |
+| --- | ---: | ---: |
+| Launch to first visible theme control | 287.93 ms | 81.11 ms |
+| Keypress to changed theme label | 15.56 ms | 4.38 ms |
+| Keypress to Queue content | 16.36 ms | 7.65 ms |
+| Open selected dataset to first visible tree entry | 215.09 ms | 228.49 ms |
+| Idle CLI and renderer process-tree RSS | 189.1 MiB | 37.8 MiB |
+
+Ratatui responded faster for startup and local UI changes and used less idle
+memory here. OpenTUI displayed the first dataset tree entry about 13 ms sooner.
+Opening the tree includes history lookup and the shared dataset helper. These
+figures measure terminal output arrival, not physical display refresh, and
+the two layouts emit different amounts of text. RSS sums per-process readings
+and can count shared pages more than once. The comparison measures these two
+applications; it does not isolate the rendering libraries.
+
+To measure the app after launching it once, use absolute paths to the CLI
+and a local EPUB export. The benchmark creates a temporary history database.
+Its optional `--bundle` argument enables the real dataset-opening test.
+
+```sh
+uv run --no-project --with pyte python benchmarks/tui_response.py \
+  /absolute/path/to/corpora /path/to/workspace --bundle /path/to/book-tf --runs 7
 ```
 
-NSH writes
-its build state to `.nsh/` here; it is ignored by Git and not staged by
-`corpora tui`.
+Run `make tui-test` for the crate's tests. The browser's live Core checks run
+with the checkout CLI on PATH, the Core environment configured, and
+`CORPORA_TEST_BIBLE_BUNDLE` set to the test book's bundle directory:
 
-## Check and test
-
-```bash
-nsh check   # type check
-nsh test    # headless tests in *.test.tsx
+```sh
+cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml -- --ignored
 ```
-
-Or, from the repository root, `make tui-check` (type check only) and
-`make tui-test` (both). Run both after any change to the app. `nsh test --filter <name>` runs a subset.
-
-In Zed, `task: spawn` lists these targets as tasks (`.zed/tasks.json` at the
-repository root).
-
-## Layout
-
-| Path | Contents |
-| --- | --- |
-| `App.tsx` | Entry: header, pane rail, key bindings, status and footer. |
-| `App.test.tsx` | Tests for the command lines and result parsing. |
-| `nsh.json` | App id, allowed executables and environment, theme colors. |
-| `src/store.ts` | App state and the actions that run `corpora` and read its results. |
-| `src/commands.ts` | `corpora` argument lists and result parsing; pure functions, no process or UI. |
-| `src/environment.ts` | Reads what `corpora tui` passes through the environment. |
-| `src/paths.ts` | Source path completion and the folder browser's state. |
-| `src/layout.ts` | Sizes that follow the terminal window. |
-| `src/components.tsx` | Shared controls: tabs, fields and options with `[!]` hints, actions. |
-| `src/MainPanel.tsx`, `src/Inspector.tsx` | The main panel and the details beside it. |
-| `src/screens/` | One file per pane: Import (`ConvertScreen`), Queue, Completed (`JobsScreen`), Validation, Browse, and the folder `PathPicker`. |
-
-Keep logic that does not need the UI in `src/commands.ts`, where
-`App.test.tsx` can test it directly.
-
-In **Completed**, choose a converted dataset and press **Validate dataset** to run the core loader checks. **Validation** shows the verdict, checks, statistics, and any reasons for failure. You can also enter a bundle directory, TF ZIP, or .corpus file there and press **Check corpus**.

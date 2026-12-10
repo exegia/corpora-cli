@@ -33,8 +33,12 @@ pattern = "^(?P<version>\\d+\\.\\d+\\.\\d+)"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/corpora_cli"]
-# NSH writes its build state beside the terminal app; it is not source.
-exclude = ["src/corpora_cli/tui/.nsh", "src/corpora_cli/tui/.gitignore"]
+exclude = [
+    "src/corpora_cli/tui/target",
+    "src/corpora_cli/tui/.*",
+    # Each package keeps its tests beside it; they are not part of the wheel.
+    "src/corpora_cli/**/tests",
+]
 
 [dependency-groups]
 dev = [
@@ -44,12 +48,16 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# Tests live beside the code they cover, in each package's `tests` directory.
+# The top-level `tests` directory covers the scripts under `examples`.
+testpaths = ["src/corpora_cli", "tests"]
+# `target` is the Ratatui crate's Cargo build tree.
+norecursedirs = [".*", "target"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-src = ["src", "tests"]
+src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B"]

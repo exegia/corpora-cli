@@ -7,7 +7,7 @@ FORMULA  := $(TAP)/cli
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tap style audit install test pytest install-script ci tui tui-dev tui-check tui-test docs
+.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -35,53 +35,35 @@ test: ## Run the formula's test block (convert request handling, reference retri
 pytest: ## Lint + test the corpora_cli Python package (uv-managed venv)
 	@command -v uv >/dev/null || brew install uv
 	uv sync --quiet
-	uv run ruff check src tests recordings
-	uv run ruff format --check src tests recordings
+	uv run ruff check src .github/scripts/release-demos
+	uv run ruff format --check src .github/scripts/release-demos
 	uv run pytest -q
 
 install-script: ## Lint install.sh exactly like CI's brew style (shellcheck --enable=all + shfmt)
 	brew style install.sh
 
-ci: style audit install test pytest ## Everything the PR check job runs
+# Homebrew distribution is deferred while Formula/cli.rb is absent, so `ci`
+# runs only the Python checks; the formula steps return with the file.
+FORMULA_STEPS := $(if $(wildcard Formula/cli.rb),style audit install test)
+
+ci: $(FORMULA_STEPS) pytest ## Everything the PR check job runs
 
 # ── Terminal app ──────────────────────────────────────────────────────────────
-# The NSH app in src/corpora_cli/tui (see its README). `uv run` puts this
-# checkout's `corpora` first on PATH, which is the only command the app runs.
-# `tui-dev` runs the sources in place with hot reload; `tui` runs them as users
-# get them, through `corpora tui` and its staged copy. Typed paths in `tui-dev`
-# resolve against TUI_CWD; pass extra nsh flags in NSH_ARGS (e.g. --fps, -v).
+TUI_APP := src/corpora_cli/tui
 
-TUI_APP  := src/corpora_cli/tui
-TUI_CWD  ?= $(CURDIR)
-NSH_ARGS ?=
-NEED_NSH  = @command -v nsh >/dev/null || { echo "nsh is not on PATH: install it from https://nsh.dev" >&2; exit 2; }
-
-tui: ## Run the terminal app as installed (`corpora tui`, staged copy)
-	$(NEED_NSH)
+tui: ## Run the Ratatui terminal app from this checkout
 	uv run corpora tui
 
-tui-dev: ## Run the terminal app from source with hot reload (TUI_CWD=, NSH_ARGS=)
-	$(NEED_NSH)
-	cd $(TUI_APP) && CORPORA_TUI_CWD="$(TUI_CWD)" uv run nsh run App.tsx --target tui $(NSH_ARGS)
-
-tui-check: ## Type-check the terminal app
-	$(NEED_NSH)
-	cd $(TUI_APP) && nsh check
-
-tui-test: tui-check ## Type-check and test the terminal app (needs nsh on PATH)
-	cd $(TUI_APP) && nsh test
+tui-test: ## Test the Ratatui terminal app
+	cargo test --locked --manifest-path $(TUI_APP)/Cargo.toml
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they
 # can't drift from what `corpora_cli.ui` prints. The SVGs come out of Rich's
 # own exporter; the GIF needs a real terminal, so it goes through vhs.
 
-docs: ## Re-record the README's terminal shots (recordings/*.svg + the convert GIF)
-	@command -v uv >/dev/null || brew install uv
-	@command -v vhs >/dev/null || brew install vhs
-	uv sync --quiet
-	uv run python recordings/record.py
-	vhs recordings/convert.tape
+docs: ## Build the release demo archive locally and print its path
+	bash .github/scripts/release-demos/generate.sh
 
 # ── Release pipeline ──────────────────────────────────────────────────────────
 # The corpora-py pipeline adapted to the tap. The repo's own version (the tap
@@ -112,7 +94,7 @@ GH_REPO            ?= $(shell git config --get remote.origin.url 2>/dev/null | s
 # Branch and PR-title types accepted by `pr-guard`.
 TYPES              := feat|fix|chore|docs|ci|refactor|test|perf|build|style|revert
 
-pkg_version         = sed -n 1p VERSION
+pkg_version       = sed -n 1p VERSION
 
 .PHONY: pkg-version next-version version-set release-notes pr-guard \
         release-pr release-branch delete-branch tag-release \
@@ -187,8 +169,8 @@ pr-guard: ## Validate a PR's base, branch name and title (env: BASE, HEAD, TITLE
 	    || { echo "::error::next only accepts PRs from dev (got '$$HEAD')"; exit 1; }; \
 	  ;; \
 	*/*) \
-	  echo "$$BASE" | grep -Eq '^($(TYPES))/[a-z0-9][a-z0-9._-]*$$' \
-	    || { echo "::error::stack base must be <type>/<slug> — one of $(TYPES) (got '$$BASE')"; exit 1; }; \
+	  echo "$$BASE" | grep -Eq '^($(TYPES)|ai)/[a-z0-9][a-z0-9._-]*$$' \
+	    || { echo "::error::stack base must be <type>/<slug> — one of $(TYPES)|ai (got '$$BASE')"; exit 1; }; \
 	  echo "$$HEAD" | grep -Eq '^($(TYPES))/[a-z0-9][a-z0-9._-]*$$' \
 	    || { echo "::error::branch must be <type>/<slug> — one of $(TYPES) (got '$$HEAD')"; exit 1; }; \
 	  printf '%s' "$${TITLE-}" | grep -Eq '^($(TYPES))(\([a-z0-9._/-]+\))?!?: .+' \
@@ -353,8 +335,8 @@ cut-release: ## Cut or refresh release/v<VERSION> from origin/next (env: VERSION
 	    VERSION="$$(printf '%s' "$$body" | sed -n 's/.*<!-- corpora-release: v\([0-9][0-9.]*\) -->.*/\1/p')"; \
 	  fi; \
 	  if [ -z "$${VERSION-}" ]; then \
-	    b="$$($(MAKE) -s --no-print-directory churn-bump FROM=origin/$(TRUNK) TO=origin/next)"; \
-	    VERSION="$$($(MAKE) -s --no-print-directory next-version BUMP="$$b")"; \
+	    b="$$($(MAKE) -s --no-print-directory churn-bump "FROM=origin/$(TRUNK)" "TO=origin/next")"; \
+	    VERSION="$$($(MAKE) -s --no-print-directory next-version "BUMP=$$b")"; \
 	  fi; \
 	  version="$$VERSION"; \
 	fi; \

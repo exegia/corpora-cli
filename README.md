@@ -28,8 +28,7 @@ is available today. `corpora convert` writes Text-Fabric bundles with the
 `corpora` is the command-line and terminal-UI layer over
 [corpora-core](https://github.com/exegia/corpora-core): it converts sources,
 validates the result and browses it through Context-Fabric, all by running
-core's own tools. `corpora tui` opens the same features as a terminal app, and
-`corpora rex` runs them in [Rex](https://www.superlogical.com/rex) panes.
+core's own tools. `corpora tui` opens the same features as a terminal app.
 Its reference commands use
 [corpora-linking](https://github.com/exegia/corpora-linking), the independent,
 open-source Python package. Both automatic citations and reader-created links
@@ -128,7 +127,7 @@ for supported adapters and the opt-in API configuration.
 ## Conversion and corpus workflow
 
 ```text
-Commands: convert  validate  show  schema  reconcile  tui  rex  references
+Commands: convert  validate  show  schema  reconcile  tui  references
 ```
 
 ### Convert
@@ -165,17 +164,7 @@ converter's own output go to standard error. Exit codes: 0 converted, 1 the
 conversion failed (including a PDF below the core score gate), 2 a bad request
 or missing core tools, 130 cancelled. EPUB archives may be up to 500 MiB.
 
-> **Changed in the corpora-core migration.** `convert` no longer writes a
-> `.corpus` archive, and plain text, Markdown, HTML and ZIP sources are no
-> longer accepted. The `--name`, `--description`, `--category` and `--force`
-> options were removed.
-
 <img src="https://docs.exegia.co/images/cli/corpora-convert-help.svg" alt="corpora convert --help output" width="760">
-
-`corpora convert-epub SOURCE --output DIR` remains as the EPUB-only form of the
-same command.
-
-<img src="https://docs.exegia.co/images/cli/corpora-convert-epub-help.svg" alt="corpora convert-epub --help output" width="760">
 
 ### Save EPUB progress and the full bundle
 
@@ -209,10 +198,14 @@ Checks that Text-Fabric and Context-Fabric can both load a corpus and agree
 about it. The check is corpora-core's `corpora-validate`, found through
 `CORPORA_VALIDATE_BIN` or on `PATH`.
 
-Use `corpora doc4cf validate-tei BUNDLE -o REPORT` for an offline feature
-coverage check. Use `markdown`, `site`, or `inventory` in place of
-`validate-tei` to export a reference or a JSON inventory. Install the
-isolated core worker on `PATH` or set `CORPORA_DOC4CF_BIN` to its executable.
+Use `corpora validate BUNDLE --tei-report REPORT` for an offline TEI feature
+coverage check. Add `--json` to print the verdict. A failed coverage check exits 1.
+For a dataset inventory, run `corpora explore BUNDLE -o INVENTORY`. Use
+`--report markdown` or `--report site` to export documentation. Model-assisted
+analysis requires `--report analyze` and an explicit `--model`.
+Use `corpora graph BUNDLE -o GRAPH` to generate the reference site with
+`diagram.html` and `knowledge_graph.json`. These reports use the separately
+installed Core worker on PATH or configured via `CORPORA_DOC4CF_BIN`.
 
 ```bash
 corpora validate book-tf           # a bundle directory from `corpora convert`
@@ -257,18 +250,19 @@ codes are as for `validate`.
 corpora tui
 ```
 
-Opens the Import, Queue, Completed and Validation panes. Press 1–4 to change panes outside text fields, or t to switch the terminal palette. The app is an
-[NSH](https://nsh.dev) app shipped inside this package; it runs the commands
-above and shows their results. NSH itself is separate: install it and put `nsh`
-on `PATH` (or set `CORPORA_NSH_BIN`), otherwise `corpora tui` exits 2 and says
-so. Paths typed in the app are read against the directory it was started in.
+`corpora tui` opens the **Ratatui** terminal app. The first launch builds the
+locked Rust executable with Cargo and caches it; set `CORPORA_RATATUI_BIN` to an
+existing binary to skip that build. The app runs the same `corpora` commands as
+the shell, with the same local history and Core installation.
+[Controls and measurements](src/corpora_cli/tui/README.md).
+
+The app opens with **Import**, **Queue**, and **Completed** tabs below the header. Press 1–3 outside a text field to switch tabs, and t to switch the terminal palette. Paths typed in the app are read against the directory it was started in.
 
 Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
 job in your account, start the TUI with your signed-in user's access token in
 `CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
 Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Open **Completed** after conversion, or enter a saved job ID there to check
-progress or save the full ZIP to a new filename. Downloads verify the size and
+with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. Click **Validate a corpus…** in the footer or press **F4** to choose a bundle directory, TF ZIP or `.corpus` archive, or paste its path. **Back** returns to your previous selection. Enter a saved job ID and press **Enter** to check progress. Choose **Download bundle** to save the full ZIP to a new filename. Downloads verify the size and
 SHA-256 before publishing the file. Local conversion also works offline.
 
 Press **[!]** beside a field or option to show what it does. In **Queue**, a red banner
@@ -282,38 +276,6 @@ To work on the app itself, see [its README](src/corpora_cli/tui/README.md).
 corpora sidecar convert book.epub -o book-tf --save-job
 corpora sidecar job "$JOB_ID"
 corpora sidecar job "$JOB_ID" -o book.zip
-```
-
-### Rex panes
-
-Inside a [Rex](https://www.superlogical.com/rex) terminal, commands can run in
-panes and tabs of their own:
-
-```bash
-corpora rex run validate book-tf                       # a pane below; waits; exits with its status
-corpora rex run --where right convert book.epub -o book-tf
-corpora rex run --where window --no-wait show book-tf  # a new tab, without waiting
-corpora rex workspace                                  # a tab: the terminal app beside a shell
-corpora rex scripts                                    # where the Lua scripts live
-```
-
-`rex run` prints one JSON object (`block_id`, `exit_code` when it waited, and
-`mac`, the Mac-app actions that were accepted). The scripts drive the Rex Mac
-app through its own actions: a new tab is brought forward with
-`session.select`, and a failed command's tab is flagged with
-`client.tab.unread` (its pane is zoomed too). With no app attached, the server
-does the focusing instead. In the terminal app, tick **Run in a Rex pane** to run TEI/PDF conversions and
-validation this way. EPUB progress appears directly in the Convert screen.
-
-The scripts are plain `rex do` scripts (`run.lua`, `workspace.lua`), and
-`actions.lua` adds command-palette actions (`corpora_workspace`,
-`corpora_convert`, `corpora_validate`, `corpora_show`). Load it from your Rex
-configuration, then run `rex config reload`:
-
-```lua
--- corpora_command = "/opt/homebrew/bin/corpora"  -- if `corpora` is not on the panes' PATH
-dofile("/path/printed/by/corpora rex scripts/actions.lua")
-rex.bind("shift+cmd+k", "corpora_workspace")
 ```
 
 ### Schema
@@ -356,12 +318,6 @@ With no `--map`, the mapping is inferred from depth alignment, unit counts
 and anchor concordance, printed with its evidence, and must be confirmed —
 pass `--yes` in scripts and CI.
 
-> **Removed with corpora-py.** `corpora library` (`list`, `show`, and the
-> locked `publish`/`download`/`delete`) is gone: shared storage belongs to the
-> Corpora API now. `corpora show` replaces `library show` for local bundles
-> and archives. The `corpora-api` and `cf-mcp` commands were entry points of
-> the corpora-py dependency, so releases without it install only `corpora`.
-
 ## Credits
 
 - **[Cody Kingham](https://github.com/Context-Fabric/context-fabric)** — for
@@ -374,3 +330,14 @@ pass `--yes` in scripts and CI.
 ## License
 
 [MIT](/LICENSE)
+
+### Release demos
+
+Each published GitHub Release gets a `corpora-cli-demos.zip` asset containing
+five CLI screenshots, the EPUB conversion GIF, the reference GIF and its
+transcript. The workflow runs against the release commit. Rerun it to replace
+the archive on that release.
+
+For a local preview, run `make docs` with uv, VHS, zip, the Core EPUB tools and
+Google Sans Code installed. It prints the temporary archive path. The generator
+and its fixtures live in `.github/scripts/release-demos/`.
