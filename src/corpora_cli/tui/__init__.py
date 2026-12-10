@@ -1,1 +1,2 @@
-"""The terminal app: its Rust crate and the Python launcher that builds and runs it."""
+"""The terminal app: its Rust crate, the Python launcher that builds and runs it,
+and the dataset and history helpers the app calls through the CLI."""

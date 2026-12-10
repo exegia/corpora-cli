@@ -1,6 +1,6 @@
 """Source previews use the byte locations exported by Core."""
 
-from corpora_cli.tui_dataset import source_fragments
+from corpora_cli.tui.dataset import source_fragments
 
 
 def test_markup_slices_keep_original_bytes_and_self_closing_children():

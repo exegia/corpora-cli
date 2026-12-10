@@ -828,7 +828,7 @@ def tui_validator(install: bool = False) -> None:
 @app.command("tui-dataset", hidden=True)
 def tui_dataset(path: Path) -> None:
     """Serve the terminal browser's local TF node requests."""
-    from corpora_cli.tui_dataset import serve
+    from corpora_cli.tui.dataset import serve
 
     try:
         with _core_errors(True):
@@ -842,7 +842,7 @@ def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> No
     """Private adapter for the terminal app's conversion history."""
     import sqlite3
 
-    from corpora_cli.tui_history import history
+    from corpora_cli.tui.history import history
 
     try:
         result = history(action, value, DEFAULT_API)

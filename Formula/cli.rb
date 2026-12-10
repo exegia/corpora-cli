@@ -7,8 +7,8 @@
 # is a personal tap.
 #
 # The corpora-core tools the commands run (the converters, corpora-validate)
-# are separate and are not installed by this formula; neither are the
-# optional Cargo (`corpora tui`) and Rex (`corpora rex`) tools.
+# are separate and are not installed by this formula; neither is the
+# optional Cargo toolchain that `corpora tui` builds with.
 #
 # `url` points at this repo's own release-tag tarball; the tag's VERSION
 # file is the package version (hatch reads it), so the tarball builds the

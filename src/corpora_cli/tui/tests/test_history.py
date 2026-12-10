@@ -6,7 +6,7 @@ import json
 import zipfile
 from uuid import uuid4
 
-from corpora_cli import tui_history as store
+from corpora_cli.tui import history as store
 
 
 def test_local_retries_keep_failure_and_validation_separate(tmp_path, monkeypatch):
