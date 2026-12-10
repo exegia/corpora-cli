@@ -5,7 +5,7 @@
 <h1 align="center">corpora-cli</h1>
 
 <p align="center">
-  <b>Turn an EPUB, TEI or PDF into a text corpus you can check, read and cite, from the terminal.</b>
+  <b>Turn an EPUB, TEI or PDF into a text corpus you can check, read and explore, from the terminal.</b>
 </p>
 
 <p align="center">
@@ -29,8 +29,7 @@
 
 It converts a book or a scholarly edition into a
 [Text-Fabric](https://github.com/annotation/text-fabric) bundle, checks that
-the bundle loads, and lets you read it by chapter or by node. It also links
-exact passages between works.
+the bundle loads, and lets you read it by chapter or by node.
 
 The conversion itself is done by the
 [corpora-core](https://github.com/exegia/corpora-core) tools. This CLI runs
@@ -77,20 +76,36 @@ corpora convert scan.pdf -- --languages eng+heb
 
 The bundle path is the only line on standard output, so it pipes cleanly.
 
-### Check the result
+### Validate the result
 
 **Problem:** a conversion can finish and still produce a corpus that will not
 load, or that two readers disagree about.
 
 ```bash
 corpora validate book-tf
-corpora validate book-tf --json
+corpora validate book-tf --json    # the verdict as one JSON object
 ```
 
 ![corpora validate loads the bundle and prints its checks](.github/assets/readme/validate.gif)
 
 It loads the corpus with Text-Fabric and with Context-Fabric and compares what
 they see. Exit code 0 means valid, 1 means not valid.
+
+### Explore and graph it
+
+**Problem:** you need to know which features a corpus has and how its parts
+connect before you query it.
+
+```bash
+corpora explore book-tf -o inventory                   # inventory.json: node types and features
+corpora explore book-tf -o pages --report markdown     # a site plus Markdown feature pages
+corpora graph book-tf -o graph                         # a site with a diagram and knowledge_graph.json
+```
+
+![corpora explore writes an inventory and corpora graph writes a browsable site](.github/assets/readme/explore.gif)
+
+Open `graph/index.html` in a browser to read the result. Each command writes
+to a new directory and prints its path.
 
 ### Read it
 
@@ -117,28 +132,10 @@ Pick files, convert them in a queue, then open, validate or retry each result.
 The recording at the top of this page shows it. The first launch builds the
 app with [Cargo](https://rustup.rs). Press `?` inside for the keys.
 
-### Link exact passages
-
-**Problem:** a citation should still point at the same words after the text is
-revised, or fail loudly if it cannot.
-
-```bash
-corpora references check reference.json
-corpora references retrieve target.json --snapshot target-snapshot.json
-```
-
-![Create a link, retrieve its passage, and reject a stale revision](https://docs.exegia.co/images/cli/corpora-references.gif)
-
-A link stores the quote, its context and the document version. If the anchor
-is stale or ambiguous, retrieval fails. It never picks another passage.
-[Walkthrough](https://docs.exegia.co/cli/reference-linking).
-
 ### More commands
 
 | Command | Use it to |
 | --- | --- |
-| `corpora explore BUNDLE -o DIR` | Write an inventory of a dataset, or export it as Markdown or a site |
-| `corpora graph BUNDLE -o DIR` | Export the knowledge graph and a reference site you can browse |
 | `corpora schema book.epub` | Extract the structure a source claims to have |
 | `corpora reconcile book-tf --schema book.schema.json` | Report what the conversion lost against that structure |
 | `corpora sidecar` | Serve conversion jobs to the desktop app ([protocol](https://docs.exegia.co/cli/sidecar-protocol-v1)) |
@@ -155,10 +152,10 @@ Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 | TEI | `tei-to-tf` | `CORPORA_TEI_TO_TF_BIN` |
 | PDF | `pdf-to-tf`, `corpora-pdf-extract` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
 | `validate`, `show` | `corpora-validate` | `CORPORA_VALIDATE_BIN`, `CORPORA_CORE_PYTHON` |
-| `explore`, `graph` | the Doc4CF worker | `CORPORA_DOC4CF_BIN` |
 
-Get them from [corpora-core](https://github.com/exegia/corpora-core). If one
-is missing, the command says which and exits with code 2.
+Get them from [corpora-core](https://github.com/exegia/corpora-core), along
+with the report worker that `explore` and `graph` run. If a tool is missing,
+the command says which and exits with code 2.
 
 ## Develop
 
@@ -179,6 +176,8 @@ record them again. Notes on the terminal app are in
   the corpus format everything here writes and reads.
 - [Cody Kingham](https://github.com/Context-Fabric/context-fabric) for
   Context-Fabric, the engine that loads and queries each corpus.
+- [Tony Jurg](https://github.com/tonyjurg/Doc4CF) for Doc4CF, which builds
+  the inventory, the browsable site and the knowledge graph.
 - [Will McGugan](https://github.com/Textualize/rich) for Rich, which draws
   every line this CLI prints.
 - [Sebastián Ramírez](https://github.com/fastapi/typer) for Typer, which
