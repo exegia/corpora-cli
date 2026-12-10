@@ -66,6 +66,8 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
+          # Nothing to trust while the formula is absent (`make ci` skips it too).
+          [ -f Formula/cli.rb ] || exit 0
           make tap
           if brew command trust >/dev/null 2>&1; then
             brew trust --formula exegia/corpora/cli

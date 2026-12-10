@@ -1,8 +1,8 @@
 #!/bin/sh
-# shellcheck disable=SC2249,SC2250,SC2292,SC2310,SC2311,SC2312
+# shellcheck disable=SC2249,SC2250,SC2292,SC2310,SC2311,SC2312,SC2338
 # Homebrew's `brew style` runs shellcheck --enable=all over the tap's *.sh
 # files (effectively in bash dialect). This is a POSIX sh installer that
-# intentionally uses unbraced `$var`, `[ ]` tests, and `cmd || die`; the
+# intentionally uses unbraced `$var`, POSIX `[ x = y ]` tests, and `cmd || die`; the
 # disabled checks are the --enable=all style/info nits those choices trip, not
 # correctness issues (errors are handled explicitly via || die / || true /
 # || continue; set -e is only a backstop).
@@ -52,12 +52,14 @@ fi
 log() { printf '%s%s%s\n' "$C_GREEN" "$*" "$C_RESET" >&2; }
 dim() { printf '%s%s%s\n' "$C_DIM" "$*" "$C_RESET" >&2; }
 warn() { printf '%s%s%s\n' "$C_YELLOW" "warn: $*" "$C_RESET" >&2; }
-die() {
+die()
+{
   printf '%s%s%s\n' "$C_RED" "error: $*" "$C_RESET" >&2
   exit 1
 }
 
-usage() {
+usage()
+{
   cat <<EOF
 Usage: curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash
 
@@ -110,7 +112,8 @@ done
 # --- helpers ---------------------------------------------------------------
 # corpora-cli needs Python >= 3.13. Print the first suitable interpreter, or
 # return non-zero (the caller prints the install hint).
-find_python() {
+find_python()
+{
   for cand in python3.13 python3.14 python3
   do
     command -v "$cand" >/dev/null 2>&1 || continue
@@ -127,7 +130,8 @@ find_python() {
 
 # Resolve the release tag: an explicit pin wins, else follow GitHub's
 # releases/latest redirect — no jq/gh dependency, just the Location header.
-resolve_tag() {
+resolve_tag()
+{
   if [ -n "$VERSION" ]
   then
     v=$(printf '%s' "$VERSION" | sed 's/^v//')
@@ -154,7 +158,8 @@ resolve_tag() {
 }
 
 # Link one command into ~/.local/bin without clobbering a foreign file.
-link_bin() {
+link_bin()
+{
   name=$1
   target="$VENV/bin/$name"
   link="$LOCAL_BIN/$name"
@@ -168,7 +173,8 @@ link_bin() {
 }
 
 # Remove only a corpora-owned symlink.
-unlink_bin() {
+unlink_bin()
+{
   name=$1
   link="$LOCAL_BIN/$name"
   [ -L "$link" ] || return 0
@@ -232,7 +238,8 @@ else
 fi
 vp="$VENV/bin/python"
 
-pip_install() { # <args…>
+pip_install()
+{ # <args…>
   if [ "$USE_UV" = 1 ]
   then
     uv pip install --python "$vp" "$@"
@@ -240,7 +247,8 @@ pip_install() { # <args…>
     "$vp" -m pip install "$@"
   fi
 }
-pip_uninstall() { # <args…> — never fatal; these are optional strips
+pip_uninstall()
+{ # <args…> — never fatal; these are optional strips
   if [ "$USE_UV" = 1 ]
   then
     uv pip uninstall --python "$vp" "$@" 2>/dev/null || true

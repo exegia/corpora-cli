@@ -46,9 +46,10 @@ class TFFile:
     path: str
     name: str  # feature name, from the filename stem
     kind: str = ""  # 'node' | 'edge' | 'config' | ''
-    meta: dict = field(default_factory=dict)
-    fmts: dict = field(default_factory=dict)  # '@fmt:x=y' entries
-    data: list = field(default_factory=list)  # (lineno, text) after the blank line
+    meta: dict[str, str] = field(default_factory=dict)
+    fmts: dict[str, str] = field(default_factory=dict)  # '@fmt:x=y' entries
+    # (lineno, text) after the blank line
+    data: list[tuple[int, str]] = field(default_factory=list)
 
     @property
     def value_type(self) -> str:
@@ -116,11 +117,11 @@ class Corpus:
         self.files: dict[str, TFFile] = {}
         self.otype_blocks: list[NodeTypeBlock] = []
         self._block_starts: list[int] = []
-        self.type_ranges: dict[str, list] = {}  # otype -> [(lo, hi)]
+        self.type_ranges: dict[str, list[tuple[int, int]]] = {}  # otype -> [(lo, hi)]
         self.slot_type = ""
         self.max_slot = 0
         self.max_node = 0
-        self.oslots: dict[int, tuple] = {}  # node -> (lo, hi, n_slots)
+        self.oslots: dict[int, tuple[int, int, int]] = {}  # node -> (lo, hi, n_slots)
 
     def scan(self):
         for entry in sorted(os.listdir(self.dir)):
@@ -141,8 +142,9 @@ class Corpus:
         cursor = 1
         for _, line in tf.data:
             fields = line.split("\t")
-            if len(fields) >= 2 and parse_spec(fields[0]) is not None:
-                spans = parse_spec(fields[0])
+            spec = parse_spec(fields[0]) if len(fields) >= 2 else None
+            if spec is not None:
+                spans = spec
                 value = fields[1]
             else:
                 spans = [(cursor, cursor)]
@@ -220,8 +222,9 @@ class Corpus:
         cursor = 1
         for lineno, line in tf.data:
             fields = line.split("\t")
-            if len(fields) >= 2 and parse_spec(fields[0]) is not None:
-                spans = parse_spec(fields[0])
+            spec = parse_spec(fields[0]) if len(fields) >= 2 else None
+            if spec is not None:
+                spans = spec
                 value = fields[1]
             else:
                 spans = [(cursor, cursor)]

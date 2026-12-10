@@ -3,12 +3,8 @@
 # Nothing is re-tested here — the exact tree being released already passed
 # `check` on the release PR.
 #
-# Nothing hangs off the tag in this repo (the tap's "deploy" is the formula
-# bump bump.yml lands on main), but the tag and GitHub Release version the tap
-# infra itself, and the "Publishing" tags ruleset means the tag MUST be
-# created with the automation App's token — anything else is refused, and if a
-# tag-triggered workflow is ever added, events raised by GITHUB_TOKEN would
-# not start it.
+# The automation App token satisfies the publishing ruleset and allows the
+# published release to trigger the Release demos workflow.
 #
 # The dispatch is the bootstrap: it creates `dev` and `next` without a
 # preceding tag. The next versioned release is cut by **Promote to next**,
@@ -62,6 +58,11 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # Homebrew distribution is deferred while the formula is absent.
+          if [ ! -f Formula/cli.rb ]; then
+            echo "No Formula/cli.rb on main; skipping the formula update."
+            exit 0
+          fi
           version="$(make -s pkg-version)"
           jq -n --arg version "$version" \
             '{event_type: "bump-formula", client_payload: {version: $version}}' \
