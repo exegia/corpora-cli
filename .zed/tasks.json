@@ -1,0 +1,45 @@
+// Zed tasks for this repository: run them with `task: spawn` (alt-shift-t).
+// The terminal app tasks wrap the Makefile's tui targets and need `cargo` on PATH.
+[
+  {
+    "label": "TUI: run as installed (corpora tui)",
+    "command": "make tui",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "tags": ["tui"]
+  },
+  {
+    "label": "TUI: test",
+    "command": "make tui-test",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "reveal": "no_focus",
+    "tags": ["tui", "test"]
+  },
+  {
+    "label": "CLI: ruff check and format check",
+    "command": "uv run ruff check && uv run ruff format --check",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "reveal": "no_focus",
+    "tags": ["check"]
+  },
+  {
+    "label": "CLI: pytest",
+    "command": "uv run pytest -q",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "reveal": "no_focus",
+    "tags": ["test"]
+  },
+  {
+    "label": "CLI: pytest this file",
+    "command": "uv run pytest -q \"$ZED_FILE\"",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "reveal": "no_focus",
+    "tags": ["test"]
+  }
+]

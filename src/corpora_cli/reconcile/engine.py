@@ -42,6 +42,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from corpora_cli.reconcile.tfcorpus import Corpus
 
@@ -50,7 +51,7 @@ SHINGLE = 12
 INFER_ACCEPT = 0.35  # minimum pair score the inference will propose
 
 # confirm(rows, unmapped_ref, unmapped_corpus) -> proceed?
-Confirm = Callable[[list[dict], list[str], list[str]], bool]
+Confirm = Callable[[list[dict[str, Any]], list[str], list[str]], bool]
 
 
 class MappingError(ValueError):
@@ -79,10 +80,10 @@ class Options:
 class Result:
     exit_code: int  # 0 clean, 1 error-severity findings
     report: str  # rendered Markdown
-    findings: list[dict]
-    mapping_rows: list[dict]
+    findings: list[dict[str, Any]]
+    mapping_rows: list[dict[str, Any]]
     mapping_source: str
-    patch_manifest: dict | None
+    patch_manifest: dict[str, Any] | None
 
 
 def norm(text: str) -> str:
@@ -336,7 +337,7 @@ def infer_mapping(corpus, schema, stream):
     # Order-preserving matching (both lists are outermost-first) maximising
     # total score; a pair below INFER_ACCEPT is never proposed.
     n, m = len(ref_levels), len(stypes)
-    memo: dict[tuple[int, int], tuple[float, list]] = {}
+    memo: dict[tuple[int, int], tuple[float, list[Any]]] = {}
 
     def best(i, j):
         if i >= n or j >= m:

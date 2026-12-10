@@ -33,6 +33,7 @@ import os
 import re
 import unicodedata
 import zipfile
+from typing import Any
 from xml.etree import ElementTree as ET
 
 WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
@@ -281,8 +282,9 @@ def from_xml(path: str, level_names):
     root = tree.getroot()
     title = ""
     for el in root.iter():
-        if local(el.tag) in HEAD_TAGS and (el.text or "").strip():
-            title = el.text.strip()
+        text = (el.text or "").strip()
+        if local(el.tag) in HEAD_TAGS and text:
+            title = text
             break
 
     units = []
@@ -430,8 +432,8 @@ def detect_format(path: str) -> str:
 def extract(path: str, fmt: str = "auto", levels=None):
     fmt = detect_format(path) if fmt == "auto" else fmt
     fn = {"epub": from_epub, "xml": from_xml, "markdown": from_markdown, "pdf": from_pdf}[fmt]
-    schema = fn(path, levels or [])
-    counts = {}
+    schema: dict[str, Any] = fn(path, levels or [])
+    counts: dict[str, int] = {}
     for u in schema["units"]:
         counts[u["level"]] = counts.get(u["level"], 0) + 1
     schema["unit_counts"] = counts

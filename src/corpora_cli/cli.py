@@ -4,12 +4,12 @@
 (`epub-to-tf`, `tei-to-tf`, `pdf-to-tf` and their Rust checkers) and
 publishes the Text-Fabric bundle directory they write. Those executables are
 not bundled with this package: each is found through its ``CORPORA_*_BIN``
-variable or on ``PATH`` (see `corpora_cli.epub_runtime` and
-`corpora_cli.core_tools`). EPUB sources run through the sidecar's job
-pipeline; TEI and PDF sources run the core command directly.
+variable or on ``PATH`` (see `corpora_cli.conversion.runtime`).
+EPUB sources run through the sidecar's job pipeline. TEI and PDF sources run
+the Core command directly.
 
 ``validate`` and ``show`` come from core's ``corpus-validate`` package
-(`corpora_cli.core_archive`): validation through its ``corpora-validate``
+(`corpora_cli.validation.core`): validation through its ``corpora-validate``
 command, and the Context-Fabric read views (sections, passages, nodes)
 through its reader. Both accept a bundle directory or an archive.
 
@@ -17,7 +17,7 @@ The command surface is a Typer app rendered through Rich — panelled help
 with the accent palette, verdict panels for validation, tables and a section
 tree for corpus exploration (see `corpora_cli.ui`) — and stays line-oriented
 and scriptable: plain subcommands, with ``--json`` on ``validate`` and
-``show``. ``corpora tui`` opens the interactive terminal app, an NSH app
+``show``. ``corpora tui`` opens the interactive terminal app, a Ratatui app
 (`corpora_cli/tui`) that drives these same commands.
 
 Usage::
@@ -80,12 +80,24 @@ try:
 except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
-from corpora_cli import core_archive, core_tools, ui, workspace
-from corpora_cli.epub_handoff import HandoffError, handoff
-from corpora_cli.epub_runtime import DEFAULT_MAX_SLOTS
+from corpora_cli import ui
+from corpora_cli.conversion.formats import EXTENSION_FORMATS, ConvertFormat
+from corpora_cli.conversion.handoff import HandoffError, handoff, read_owner_job
+from corpora_cli.conversion.runner import run_converter
+from corpora_cli.conversion.runtime import (
+    DEFAULT_MAX_SLOTS,
+    discover_pdf_runtime,
+    discover_tei_converter,
+)
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
 from corpora_cli.sidecar import serve as serve_sidecar
+from corpora_cli.tools import ToolMissingError
+from corpora_cli.tui import launcher
+from corpora_cli.validation import archive as archive_validation
+from corpora_cli.validation import core, reports
+from corpora_cli.validation import runtime as validator_runtime
+from corpora_cli.validation.tei import coverage_report
 
 ui.style_typer_help()
 
@@ -107,50 +119,44 @@ app.add_typer(sidecar_app, help="Run commands for client apps or serve protocol-
 DEFAULT_API = "https://api.exegia.co"
 
 
-@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
-def doc4cf(
+class ExploreReport(StrEnum):
+    INVENTORY = "inventory"
+    SITE = "site"
+    MARKDOWN = "markdown"
+    ANALYSIS = "analyze"
+
+
+_ReportSource = Annotated[
+    Path, typer.Argument(exists=True, file_okay=False, help="TF directory or converted bundle")
+]
+_ReportOutput = Annotated[Path, typer.Option("--output", "-o", help="New report directory")]
+_REPORT_CONTEXT = {"allow_extra_args": True, "ignore_unknown_options": True}
+
+
+@app.command(context_settings=_REPORT_CONTEXT)
+def explore(
     ctx: typer.Context,
-    operation: Annotated[
-        str, typer.Argument(help="inventory, validate-tei, site, markdown, or analyze")
-    ],
-    source: Annotated[
-        Path, typer.Argument(exists=True, file_okay=False, help="TF directory or converted bundle")
-    ],
-    output: Annotated[Path, typer.Option("--output", "-o", help="New artifact directory")],
+    source: _ReportSource,
+    output: _ReportOutput,
+    report: Annotated[ExploreReport, typer.Option("--report")] = ExploreReport.INVENTORY,
 ) -> None:
-    """Inspect a corpus or export its reference with the core Doc4CF worker."""
-    tool = core_tools.discover_doc4cf()
-    if tool is None:
-        raise typer.BadParameter("Install corpora-doc4cf or set CORPORA_DOC4CF_BIN")
-    tf = source / "tf" if (source / "tf" / "otype.tf").is_file() else source
-    code = core_tools.run_converter(
-        [tool, operation, tf, output, *ctx.args], lambda line: typer.echo(line, err=True)
-    )
+    """Inspect a dataset or export a site, Markdown, or explicit model analysis."""
+    with _core_errors(False):
+        code = reports.generate(report.value, source, output, ctx.args)
     if code:
         raise typer.Exit(code)
     typer.echo(output)
 
 
-class ConvertFormat(StrEnum):
-    """Source formats corpora-core can convert to Text-Fabric."""
+@app.command(context_settings=_REPORT_CONTEXT)
+def graph(ctx: typer.Context, source: _ReportSource, output: _ReportOutput) -> None:
+    """Export the corpus knowledge graph and its browsable reference site."""
+    with _core_errors(False):
+        code = reports.generate("site", source, output, ctx.args)
+    if code:
+        raise typer.Exit(code)
+    typer.echo(output)
 
-    EPUB = "epub"
-    TEI = "tei"
-    PDF = "pdf"
-
-
-_EXTENSION_FORMATS: dict[str, ConvertFormat] = {
-    ".epub": ConvertFormat.EPUB,
-    ".tei": ConvertFormat.TEI,
-    ".xml": ConvertFormat.TEI,
-    ".pdf": ConvertFormat.PDF,
-}
-
-# Formats the retired corpora-py pipeline converted; corpora-core has no
-# converter for them.
-_RETIRED_EXTENSIONS = frozenset(
-    {".html", ".htm", ".xhtml", ".txt", ".text", ".md", ".markdown", ".zip"}
-)
 
 _CORE_TOOLS_HINT = (
     "  Install the corpora-core converters (https://github.com/exegia/corpora-core) "
@@ -207,15 +213,9 @@ def _infer_format(source: Path, declared: ConvertFormat | str | None) -> Convert
     if source.is_dir():
         return ConvertFormat.TEI
     suffix = source.suffix.lower()
-    if suffix in _RETIRED_EXTENSIONS:
-        raise ui.fail(
-            f"'{source.name}' is no longer a supported source — corpora convert "
-            "handles EPUB, TEI and PDF (plain text, Markdown, HTML and ZIP "
-            "sources were retired with the move to corpora-core)."
-        )
-    inferred = _EXTENSION_FORMATS.get(suffix)
+    inferred = EXTENSION_FORMATS.get(suffix)
     if inferred is None:
-        known = ", ".join(sorted(_EXTENSION_FORMATS))
+        known = ", ".join(sorted(EXTENSION_FORMATS))
         raise ui.fail(
             f"cannot infer a source format from '{source.name}' — "
             f"pass --format (recognized extensions: {known})."
@@ -319,7 +319,7 @@ def _run_core_converter(argv: list[str | Path], output: Path, label: str) -> Non
     is removed here. What is left behind is reported instead.
     """
     try:
-        code = core_tools.run_converter(argv, ui.note)
+        code = run_converter(argv, ui.note)
     except KeyboardInterrupt:
         if output.exists():
             ui.warn(f"interrupted: incomplete output left at {output}")
@@ -393,6 +393,9 @@ def convert(
             help="EPUB: save progress and bundle to your account. Reuse the UUID on retry.",
         ),
     ] = None,
+    save_job: Annotated[
+        bool, typer.Option("--save-job", help="Create an owner job ID for this EPUB.")
+    ] = False,
     api_url: Annotated[
         str | None, typer.Option("--api-url", help="API origin for --job-id.")
     ] = None,
@@ -414,6 +417,14 @@ def convert(
     target = (output.expanduser() if output else _default_output(source)).absolute()
 
     machine = ctx.meta.get("sidecar_convert", False)
+    if save_job:
+        if job_id is not None or resolved_format is not ConvertFormat.EPUB:
+            raise ui.fail("--save-job requires an EPUB and creates a new job ID.")
+        job_id = uuid.uuid4()
+        if machine:
+            print(json.dumps({"type": "started", "job_id": str(job_id)}), flush=True)
+        else:
+            ui.note(f"Job ID: {job_id}")
     if api_url is not None and job_id is None:
         raise ui.fail("--api-url requires --job-id.")
     if resolved_format is not ConvertFormat.EPUB and (machine or job_id is not None):
@@ -440,7 +451,7 @@ def convert(
         raise ui.fail(f"{target} already exists — the output must be a new directory.")
 
     if resolved_format is ConvertFormat.TEI:
-        converter = core_tools.discover_tei_converter()
+        converter = discover_tei_converter()
         if converter is None:
             ui.error("The TEI conversion tool (tei-to-tf) is not installed.")
             ui.note(_CORE_TOOLS_HINT)
@@ -453,7 +464,7 @@ def convert(
 
     if max_slots is not None:
         raise ui.fail("--max-slots applies to EPUB and TEI sources only.")
-    runtime = core_tools.discover_pdf_runtime(extractor_supplied="--extractor" in passthrough)
+    runtime = discover_pdf_runtime(extractor_supplied="--extractor" in passthrough)
     if runtime is None:
         ui.error("The PDF conversion tools (pdf-to-tf, corpora-pdf-extract) are not installed.")
         ui.note(_CORE_TOOLS_HINT)
@@ -464,32 +475,20 @@ def convert(
     _run_core_converter([*argv, *passthrough], target, "PDF")
 
 
-@app.command("convert-epub")
-def convert_epub(
-    source: Annotated[Path, typer.Argument(help="Path to a local EPUB file.", show_default=False)],
+@sidecar_app.command("job")
+def owner_job(
+    job_id: uuid.UUID,
     output: Annotated[
-        Path,
-        typer.Option(
-            "--output",
-            help="New output directory for the Text-Fabric bundle.",
-            show_default=False,
-        ),
-    ],
-    repair: Annotated[
-        bool,
-        typer.Option("--repair", help="Use the core converter's audited EPUB repair policy."),
-    ] = False,
-    max_slots: Annotated[
-        int,
-        typer.Option(
-            "--max-slots",
-            min=1,
-            help="Character-slot limit; raise it for very long books (no fixed ceiling).",
-        ),
-    ] = DEFAULT_MAX_SLOTS,
+        Path | None, typer.Option("--output", "-o", help="Save the full ZIP to a new file.")
+    ] = None,
+    api_url: Annotated[str, typer.Option("--api-url", help="Owner API origin.")] = DEFAULT_API,
 ) -> None:
-    """Convert a local EPUB to a validated Text-Fabric bundle (same as `convert`)."""
-    _run_epub_job(source, output, repair, max_slots)
+    """Read an EPUB job's current progress or download its verified bundle."""
+    try:
+        print(json.dumps(read_owner_job(job_id, api_url, output)))
+    except (HandoffError, OSError, ValueError) as error:
+        print(json.dumps({"error": str(error)}))
+        raise typer.Exit(1) from error
 
 
 @sidecar_app.callback()
@@ -546,11 +545,11 @@ def _core_errors(as_json: bool):
 
     try:
         yield
-    except core_archive.CoreUnavailableError as exc:
+    except core.CoreUnavailableError as exc:
         raise report(str(exc), "core_unavailable", 2) from exc
-    except core_archive.CoreRequestError as exc:
+    except core.CoreRequestError as exc:
         raise report(str(exc), exc.code or "refused", 2) from exc
-    except core_archive.CoreFailureError as exc:
+    except core.CoreFailureError as exc:
         raise report(str(exc), "core_failed", 1) from exc
 
 
@@ -575,6 +574,12 @@ def validate(
             show_default=False,
         ),
     ],
+    tei_report: Annotated[
+        Path | None,
+        typer.Option(
+            "--tei-report", help="Write an offline TEI feature coverage report to a new directory."
+        ),
+    ] = None,
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ) -> None:
     """Check that Text-Fabric and Context-Fabric can load a bundle or archive.
@@ -585,8 +590,18 @@ def validate(
     target = corpus.expanduser()
     if not target.exists():
         raise _refuse(f"corpus not found: {target}", "not_found", as_json)
+    if tei_report is not None:
+        with _core_errors(as_json):
+            code, verdict = coverage_report(target, tei_report)
+        if as_json:
+            _emit_json(verdict)
+        else:
+            typer.echo(tei_report)
+        if code:
+            raise typer.Exit(code)
+        return
     with _core_errors(as_json):
-        summary = core_archive.validate(target)
+        summary = archive_validation.validate(target)
     if as_json:
         _emit_json(summary)
     else:
@@ -659,7 +674,7 @@ def show(
 
     if versions:
         with _core_errors(as_json):
-            history = core_archive.read(target, "versions")
+            history = core.read(target, "versions")
         if as_json:
             _emit_json(history)
             return
@@ -675,9 +690,7 @@ def show(
 
     if sections:
         with _core_errors(as_json):
-            page = core_archive.read(
-                target, "sections", parent=parent or None, offset=offset, limit=limit
-            )
+            page = core.read(target, "sections", parent=parent or None, offset=offset, limit=limit)
         if as_json:
             _emit_json(page)
             return
@@ -696,7 +709,7 @@ def show(
 
     if node is not None:
         with _core_errors(as_json):
-            detail = core_archive.read(target, "node", node=node)
+            detail = core.read(target, "node", node=node)
         if as_json:
             _emit_json(detail)
             return
@@ -705,7 +718,7 @@ def show(
 
     if ref:
         with _core_errors(as_json):
-            content = core_archive.read(
+            content = core.read(
                 target, "content", ref=ref, fmt=text_format or None, offset=offset, limit=limit
             )
         if as_json:
@@ -720,7 +733,7 @@ def show(
         return
 
     with _core_errors(as_json):
-        index = core_archive.read(target, "index")
+        index = core.read(target, "index")
     manifest = _bundle_manifest(target)
     if as_json:
         _emit_json({"manifest": manifest, **index})
@@ -786,93 +799,77 @@ def _print_node(detail: dict[str, Any]) -> None:
         ui.out.print(table)
 
 
-# ── terminal app and Rex panes ───────────────────────────────────────────────
-
-rex_app = typer.Typer(
-    name="rex",
-    help="Run corpora in Rex panes and tabs (needs a Rex terminal).",
-    no_args_is_help=True,
-)
-app.add_typer(rex_app)
-
-
-class PaneWhere(StrEnum):
-    BELOW = "below"
-    RIGHT = "right"
-    WINDOW = "window"
+# ── terminal app ─────────────────────────────────────────────────────────────
 
 
 @contextlib.contextmanager
 def _optional_tool():
-    """A missing optional tool (NSH, Rex) is a request that cannot run: exit 2."""
+    """A missing optional tool (Cargo) is a request that cannot run: exit 2."""
     try:
         yield
-    except workspace.ToolMissingError as exc:
+    except ToolMissingError as exc:
         ui.error(str(exc))
         raise typer.Exit(2) from exc
+
+
+@app.command("tui-validator", hidden=True)
+def tui_validator(install: bool = False) -> None:
+    """Check or install the optional validator at the terminal user's request."""
+    import subprocess
+
+    try:
+        if install:
+            validator_runtime.install()
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise _refuse(str(error), "install_failed", True) from error
+    _emit_json({"available": validator_runtime.discover_validator() is not None})
+
+
+@app.command("tui-dataset", hidden=True)
+def tui_dataset(path: Path) -> None:
+    """Serve the terminal browser's local TF node requests."""
+    from corpora_cli.tui.dataset import serve
+
+    try:
+        with _core_errors(True):
+            serve(path)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise _refuse(str(error), "dataset_error", True) from error
+
+
+@app.command("tui-history", hidden=True)
+def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> None:
+    """Private adapter for the terminal app's conversion history."""
+    import sqlite3
+
+    from corpora_cli.tui.history import history
+
+    try:
+        result = history(action, value, DEFAULT_API)
+    except (ValueError, OSError, HandoffError, sqlite3.Error) as error:
+        raise _refuse(str(error), "history_error", True) from error
+    typer.echo(json.dumps(result))
+
+
+@app.command("tui-list-sources", hidden=True)
+def tui_list_sources(directory: Path, corpora: bool = False) -> None:
+    """Return source picker entries for a local directory."""
+    try:
+        result = launcher.browse_sources(directory, corpora=corpora)
+    except (OSError, RuntimeError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(result))
 
 
 @app.command()
 def tui() -> None:
     """Open the terminal app: convert, validate and browse corpora interactively.
 
-    The app is an NSH app shipped with this package; NSH itself is separate.
+    The first launch builds the app with Cargo.
     """
     with _optional_tool():
-        raise typer.Exit(workspace.run_tui())
-
-
-@rex_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
-def rex_run(
-    ctx: typer.Context,
-    command: Annotated[
-        str,
-        typer.Argument(help="The corpora command to run: convert, validate, show, ..."),
-    ],
-    where: Annotated[
-        PaneWhere, typer.Option(help="Open the pane below, to the right, or in a new tab.")
-    ] = PaneWhere.BELOW,
-    label: Annotated[str, typer.Option(help="The pane's label.", show_default=False)] = "",
-    wait: Annotated[
-        bool, typer.Option("--wait/--no-wait", help="Wait for the command to exit.")
-    ] = True,
-    timeout: Annotated[
-        float | None,
-        typer.Option(min=1, help="Seconds to wait before giving up.", show_default=False),
-    ] = None,
-) -> None:
-    """Run a corpora command in a new Rex pane and report how it ended.
-
-    Prints one JSON object with the pane's block id and, with --wait, the
-    command's exit status, which is also this command's. A pane whose command
-    failed is zoomed and its tab marked unread.
-
-        corpora rex run validate book-tf
-        corpora rex run --where right convert book.epub -o book-tf
-    """
-    with _optional_tool():
-        raise typer.Exit(
-            workspace.run_in_pane(
-                [command, *ctx.args],
-                where=where.value,
-                label=label or None,
-                wait=wait,
-                timeout=timeout,
-            )
-        )
-
-
-@rex_app.command("workspace")
-def rex_workspace() -> None:
-    """Open a Rex tab with the terminal app beside a shell."""
-    with _optional_tool():
-        raise typer.Exit(workspace.open_workspace())
-
-
-@rex_app.command("scripts")
-def rex_scripts() -> None:
-    """Print the directory of the Rex Lua scripts and actions shipped here."""
-    print(workspace.REX_SCRIPTS)
+        raise typer.Exit(launcher.run_tui())
 
 
 # ── schema / reconcile ───────────────────────────────────────────────────────

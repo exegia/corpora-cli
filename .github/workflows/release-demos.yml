@@ -1,0 +1,60 @@
+name: Release demos
+
+on:
+    release:
+        types: [published]
+
+permissions:
+    contents: write
+
+concurrency:
+    group: release-demos-${{ github.event.release.id }}
+    cancel-in-progress: false
+
+jobs:
+    record:
+        runs-on: macos-latest
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+
+            - name: Check out the Core EPUB tools
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  repository: exegia/corpora-core
+                  ref: c5e1c0f18c52e2c8a3497686aa0c02acbb85a980
+                  path: .demo-core
+                  persist-credentials: false
+
+            - name: Install recording tools and typefaces
+              run: |
+                  brew install uv vhs ttyd ffmpeg
+                  uv sync --locked
+                  fonts="$HOME/Library/Fonts"
+                  mkdir -p "$fonts"
+                  curl --fail --location --retry 3 \
+                    'https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/googlesanscode/GoogleSansCode%5Bwght%5D.ttf' \
+                    --output "$RUNNER_TEMP/GoogleSansCode.ttf"
+                  uv run fonttools varLib.instancer "$RUNNER_TEMP/GoogleSansCode.ttf" wght=400 --update-name-table -o "$fonts/GoogleSansCode-Regular.ttf"
+                  uv run fonttools varLib.instancer "$RUNNER_TEMP/GoogleSansCode.ttf" wght=500 --update-name-table -o "$fonts/GoogleSansCode-Medium.ttf"
+
+            - name: Build Core tools
+              working-directory: .demo-core
+              run: |
+                  cargo build --locked --release -p corpora-convert --bin corpora-epub-check
+                  uv sync --locked --no-dev --project packages/epub-to-tf
+
+            - name: Record and verify demos
+              env:
+                  CORPORA_EPUB_CHECK_BIN: ${{ github.workspace }}/.demo-core/target/release/corpora-epub-check
+                  CORPORA_EPUB_TO_TF_BIN: ${{ github.workspace }}/.demo-core/packages/epub-to-tf/.venv/bin/epub-to-tf
+              run: bash .github/scripts/release-demos/generate.sh "$RUNNER_TEMP/corpora-cli-demos.zip"
+
+            - name: Attach demos to the published release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_TAG: ${{ github.event.release.tag_name }}
+              run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/corpora-cli-demos.zip" --clobber
