@@ -90,7 +90,7 @@ GH_REPO            ?= $(shell git config --get remote.origin.url 2>/dev/null | s
 # Branch and PR-title types accepted by `pr-guard`.
 TYPES              := feat|fix|chore|docs|ci|refactor|test|perf|build|style|revert
 
-pkg_version         = sed -n 1p VERSION
+pkg_version       = sed -n 1p VERSION
 
 .PHONY: pkg-version next-version version-set release-notes pr-guard \
         release-pr release-branch delete-branch tag-release \
@@ -331,8 +331,8 @@ cut-release: ## Cut or refresh release/v<VERSION> from origin/next (env: VERSION
 	    VERSION="$$(printf '%s' "$$body" | sed -n 's/.*<!-- corpora-release: v\([0-9][0-9.]*\) -->.*/\1/p')"; \
 	  fi; \
 	  if [ -z "$${VERSION-}" ]; then \
-	    b="$$($(MAKE) -s --no-print-directory churn-bump FROM=origin/$(TRUNK) TO=origin/next)"; \
-	    VERSION="$$($(MAKE) -s --no-print-directory next-version BUMP="$$b")"; \
+	    b="$$($(MAKE) -s --no-print-directory churn-bump "FROM=origin/$(TRUNK)" "TO=origin/next")"; \
+	    VERSION="$$($(MAKE) -s --no-print-directory next-version "BUMP=$$b")"; \
 	  fi; \
 	  version="$$VERSION"; \
 	fi; \

@@ -9,7 +9,7 @@ EPUB sources run through the sidecar's job pipeline. TEI and PDF sources run
 the Core command directly.
 
 ``validate`` and ``show`` come from core's ``corpus-validate`` package
-(`corpora_cli.core_archive`): validation through its ``corpora-validate``
+(`corpora_cli.validation.core`): validation through its ``corpora-validate``
 command, and the Context-Fabric read views (sections, passages, nodes)
 through its reader. Both accept a bundle directory or an archive.
 
@@ -80,7 +80,7 @@ try:
 except ImportError:  # pragma: no cover - older Typer with real Click
     from click import Context as ClickContext  # type: ignore[assignment]
     from click import exceptions as click_exceptions  # type: ignore[no-redef]
-from corpora_cli import core_archive, ui, workspace
+from corpora_cli import ui
 from corpora_cli.conversion.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.conversion.handoff import HandoffError, handoff, read_owner_job
 from corpora_cli.conversion.runner import run_converter
@@ -92,8 +92,10 @@ from corpora_cli.conversion.runtime import (
 from corpora_cli.references import app as references_app
 from corpora_cli.sidecar import JobError, run_epub_conversion
 from corpora_cli.sidecar import serve as serve_sidecar
+from corpora_cli.tools import ToolMissingError
+from corpora_cli.tui import launcher
 from corpora_cli.validation import archive as archive_validation
-from corpora_cli.validation import reports
+from corpora_cli.validation import core, reports
 from corpora_cli.validation import runtime as validator_runtime
 from corpora_cli.validation.tei import coverage_report
 
@@ -543,11 +545,11 @@ def _core_errors(as_json: bool):
 
     try:
         yield
-    except core_archive.CoreUnavailableError as exc:
+    except core.CoreUnavailableError as exc:
         raise report(str(exc), "core_unavailable", 2) from exc
-    except core_archive.CoreRequestError as exc:
+    except core.CoreRequestError as exc:
         raise report(str(exc), exc.code or "refused", 2) from exc
-    except core_archive.CoreFailureError as exc:
+    except core.CoreFailureError as exc:
         raise report(str(exc), "core_failed", 1) from exc
 
 
@@ -672,7 +674,7 @@ def show(
 
     if versions:
         with _core_errors(as_json):
-            history = core_archive.read(target, "versions")
+            history = core.read(target, "versions")
         if as_json:
             _emit_json(history)
             return
@@ -688,9 +690,7 @@ def show(
 
     if sections:
         with _core_errors(as_json):
-            page = core_archive.read(
-                target, "sections", parent=parent or None, offset=offset, limit=limit
-            )
+            page = core.read(target, "sections", parent=parent or None, offset=offset, limit=limit)
         if as_json:
             _emit_json(page)
             return
@@ -709,7 +709,7 @@ def show(
 
     if node is not None:
         with _core_errors(as_json):
-            detail = core_archive.read(target, "node", node=node)
+            detail = core.read(target, "node", node=node)
         if as_json:
             _emit_json(detail)
             return
@@ -718,7 +718,7 @@ def show(
 
     if ref:
         with _core_errors(as_json):
-            content = core_archive.read(
+            content = core.read(
                 target, "content", ref=ref, fmt=text_format or None, offset=offset, limit=limit
             )
         if as_json:
@@ -733,7 +733,7 @@ def show(
         return
 
     with _core_errors(as_json):
-        index = core_archive.read(target, "index")
+        index = core.read(target, "index")
     manifest = _bundle_manifest(target)
     if as_json:
         _emit_json({"manifest": manifest, **index})
@@ -799,28 +799,15 @@ def _print_node(detail: dict[str, Any]) -> None:
         ui.out.print(table)
 
 
-# ── terminal app and Rex panes ───────────────────────────────────────────────
-
-rex_app = typer.Typer(
-    name="rex",
-    help="Run corpora in Rex panes and tabs (needs a Rex terminal).",
-    no_args_is_help=True,
-)
-app.add_typer(rex_app)
-
-
-class PaneWhere(StrEnum):
-    BELOW = "below"
-    RIGHT = "right"
-    WINDOW = "window"
+# ── terminal app ─────────────────────────────────────────────────────────────
 
 
 @contextlib.contextmanager
 def _optional_tool():
-    """A missing optional tool (Cargo, Rex) is a request that cannot run: exit 2."""
+    """A missing optional tool (Cargo) is a request that cannot run: exit 2."""
     try:
         yield
-    except workspace.ToolMissingError as exc:
+    except ToolMissingError as exc:
         ui.error(str(exc))
         raise typer.Exit(2) from exc
 
@@ -868,7 +855,7 @@ def tui_history(action: str, value: Annotated[str, typer.Argument()] = "") -> No
 def tui_list_sources(directory: Path, corpora: bool = False) -> None:
     """Return source picker entries for a local directory."""
     try:
-        result = workspace.browse_sources(directory, corpora=corpora)
+        result = launcher.browse_sources(directory, corpora=corpora)
     except (OSError, RuntimeError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(2) from exc
@@ -882,60 +869,7 @@ def tui() -> None:
     The first launch builds the app with Cargo.
     """
     with _optional_tool():
-        raise typer.Exit(workspace.run_tui())
-
-
-@rex_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
-def rex_run(
-    ctx: typer.Context,
-    command: Annotated[
-        str,
-        typer.Argument(help="The corpora command to run: convert, validate, show, ..."),
-    ],
-    where: Annotated[
-        PaneWhere, typer.Option(help="Open the pane below, to the right, or in a new tab.")
-    ] = PaneWhere.BELOW,
-    label: Annotated[str, typer.Option(help="The pane's label.", show_default=False)] = "",
-    wait: Annotated[
-        bool, typer.Option("--wait/--no-wait", help="Wait for the command to exit.")
-    ] = True,
-    timeout: Annotated[
-        float | None,
-        typer.Option(min=1, help="Seconds to wait before giving up.", show_default=False),
-    ] = None,
-) -> None:
-    """Run a corpora command in a new Rex pane and report how it ended.
-
-    Prints one JSON object with the pane's block id and, with --wait, the
-    command's exit status, which is also this command's. A pane whose command
-    failed is zoomed and its tab marked unread.
-
-        corpora rex run validate book-tf
-        corpora rex run --where right convert book.epub -o book-tf
-    """
-    with _optional_tool():
-        raise typer.Exit(
-            workspace.run_in_pane(
-                [command, *ctx.args],
-                where=where.value,
-                label=label or None,
-                wait=wait,
-                timeout=timeout,
-            )
-        )
-
-
-@rex_app.command("workspace")
-def rex_workspace() -> None:
-    """Open a Rex tab with the terminal app beside a shell."""
-    with _optional_tool():
-        raise typer.Exit(workspace.open_workspace())
-
-
-@rex_app.command("scripts")
-def rex_scripts() -> None:
-    """Print the directory of the Rex Lua scripts and actions shipped here."""
-    print(workspace.REX_SCRIPTS)
+        raise typer.Exit(launcher.run_tui())
 
 
 # ── schema / reconcile ───────────────────────────────────────────────────────

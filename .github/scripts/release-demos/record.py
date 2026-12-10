@@ -162,14 +162,14 @@ def main() -> int:
         with contextlib.suppress(SystemExit):
             cli.main(["sidecar", "convert", "--help"])
 
-    from corpora_cli import core_archive
     from corpora_cli.validation import archive as archive_validation
+    from corpora_cli.validation import core
 
     def read(_target, view, **_params):
         return _CONTENT if view == "content" else _INDEX
 
     archive_validation.validate = lambda _target: _VERDICT
-    core_archive.read = read
+    core.read = read
 
     with tempfile.TemporaryDirectory(prefix="corpora-docs-") as tmp:
         bundle = Path(tmp) / "moby-dick-tf"

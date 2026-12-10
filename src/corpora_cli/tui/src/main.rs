@@ -1,6 +1,8 @@
 mod browser;
 mod completed;
 mod import;
+#[cfg(target_os = "macos")]
+mod preview;
 
 use std::{env, io, time::Duration};
 
@@ -440,6 +442,10 @@ fn run() -> io::Result<()> {
     Ok(())
 }
 fn main() -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if std::env::args().nth(1).as_deref() == Some(browser::PREVIEW_ARG) {
+        return preview::run(preview::BRIDGE, |_, _| {});
+    }
     let result = run();
     let _ = execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture);
     ratatui::restore();

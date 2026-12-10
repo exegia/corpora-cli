@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from corpora_cli.core_archive import CoreUnavailableError, run_json, staged
+from corpora_cli.validation.core import CoreUnavailableError, run_json, staged
 from corpora_cli.validation.runtime import discover_validator
 
 

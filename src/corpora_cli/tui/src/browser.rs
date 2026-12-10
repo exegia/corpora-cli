@@ -341,6 +341,12 @@ struct Row {
     more: Option<u64>,
 }
 
+/// First argument that makes this executable run the WebKit preview helper.
+pub const PREVIEW_ARG: &str = "--preview";
+/// Names the gesture the test binary performs when re-run as the helper.
+#[cfg(test)]
+pub const PREVIEW_GESTURE: &str = "CORPORA_TEST_PREVIEW_GESTURE";
+
 struct WebWindow {
     child: Child,
     events: mpsc::Receiver<Vec<u64>>,
@@ -354,9 +360,17 @@ impl Drop for WebWindow {
 }
 
 impl WebWindow {
-    fn open(chapter: Value, helper: &str) -> Result<Self, String> {
-        let mut child = Command::new("/usr/bin/swift")
-            .args(["-e", helper])
+    /// Re-run this executable as the preview helper. Tests name the gesture
+    /// their helper performs once the chapter is visible.
+    fn open(chapter: Value, #[cfg(test)] gesture: &str) -> Result<Self, String> {
+        let mut command = Command::new(
+            std::env::current_exe().map_err(|e| format!("Could not find this executable: {e}"))?,
+        );
+        #[cfg(not(test))]
+        command.arg(PREVIEW_ARG);
+        #[cfg(test)]
+        command.env(PREVIEW_GESTURE, gesture);
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -385,7 +399,7 @@ impl WebWindow {
 pub struct Browser {
     window: Option<WebWindow>,
     #[cfg(test)]
-    test_gesture: Option<String>,
+    test_gesture: &'static str,
     selected_ids: Vec<u64>,
     requests: mpsc::Sender<Request>,
     replies: mpsc::Receiver<Reply>,
@@ -442,7 +456,7 @@ impl Browser {
         Self {
             window: None,
             #[cfg(test)]
-            test_gesture: None,
+            test_gesture: "",
             selected_ids: Vec::new(),
             requests,
             replies,
@@ -500,9 +514,7 @@ impl Browser {
                 self.window = None;
                 self.selected_ids.clear();
                 if !status.success() {
-                    self.error = Some(format!(
-                        "WebKit helper exited ({status}). Check the Swift toolchain."
-                    ));
+                    self.error = Some(format!("WebKit helper exited ({status})."));
                 }
             }
         }
@@ -524,10 +536,11 @@ impl Browser {
                 }
                 Ok(mut page) => {
                     if let Some(chapter) = page.chapter.take() {
-                        let helper = include_str!("preview.swift");
-                        #[cfg(test)]
-                        let helper = self.test_gesture.as_deref().unwrap_or(helper);
-                        match WebWindow::open(chapter, helper) {
+                        match WebWindow::open(
+                            chapter,
+                            #[cfg(test)]
+                            self.test_gesture,
+                        ) {
                             Ok(window) => {
                                 self.window = Some(window);
                                 self.selected_ids.clear();
@@ -1016,25 +1029,7 @@ mod tests {
         for id in [252118, 252236, 252258, 252261] {
             select_node(&mut browser, id);
         }
-        // Locate the two runs independently by their text. The expected IDs
-        // below are from Core's document export, never supplied to WebKit.
-        browser.test_gesture = Some(include_str!("preview.swift").replace(
-            "source: bridge,",
-            r#"source: bridge + """
-            ;(() => {
-                const runs = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-                const texts = [];
-                while (runs.nextNode()) texts.push(runs.currentNode);
-                const a = texts.find(n => n.data.includes('fifteenth year'));
-                const b = texts.find(n => n.data.includes('came to Nazareth'));
-                const select = (start, i, end, j) => {
-                    window.getSelection().setBaseAndExtent(start, i, end, j);
-                };
-                setTimeout(() => select(a, a.data.indexOf('fifteenth'), a, a.data.indexOf('year') + 4), 200);
-                setTimeout(() => select(a, a.length - 10, b, b.data.indexOf('Nazareth') + 8), 1200);
-            })();
-            ""","#,
-        ));
+        browser.test_gesture = "select";
         browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
         for expected in [vec![252259], vec![252259, 252262]] {
             assert_webkit_highlights(&mut browser, expected);
@@ -1050,13 +1045,7 @@ mod tests {
         for id in [252118, 252236, 252258, 252261] {
             select_node(&mut browser, id);
         }
-        // Sample the production bridge at mouse-up so an intermediate drag
-        // event cannot satisfy the assertion.
-        browser.test_gesture = Some(
-            include_str!("preview.swift")
-                .replace("'selectionchange'", "'mouseup'")
-                .replace("app.run()", include_str!("../tests/drag.swift")),
-        );
+        browser.test_gesture = "drag";
         browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
         assert_webkit_highlights(&mut browser, vec![252259, 252262]);
     }

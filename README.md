@@ -28,8 +28,7 @@ is available today. `corpora convert` writes Text-Fabric bundles with the
 `corpora` is the command-line and terminal-UI layer over
 [corpora-core](https://github.com/exegia/corpora-core): it converts sources,
 validates the result and browses it through Context-Fabric, all by running
-core's own tools. `corpora tui` opens the same features as a terminal app, and
-`corpora rex` runs them in [Rex](https://www.superlogical.com/rex) panes.
+core's own tools. `corpora tui` opens the same features as a terminal app.
 Its reference commands use
 [corpora-linking](https://github.com/exegia/corpora-linking), the independent,
 open-source Python package. Both automatic citations and reader-created links
@@ -128,7 +127,7 @@ for supported adapters and the opt-in API configuration.
 ## Conversion and corpus workflow
 
 ```text
-Commands: convert  validate  show  schema  reconcile  tui  rex  references
+Commands: convert  validate  show  schema  reconcile  tui  references
 ```
 
 ### Convert
@@ -277,38 +276,6 @@ To work on the app itself, see [its README](src/corpora_cli/tui/README.md).
 corpora sidecar convert book.epub -o book-tf --save-job
 corpora sidecar job "$JOB_ID"
 corpora sidecar job "$JOB_ID" -o book.zip
-```
-
-### Rex panes
-
-Inside a [Rex](https://www.superlogical.com/rex) terminal, commands can run in
-panes and tabs of their own:
-
-```bash
-corpora rex run validate book-tf                       # a pane below; waits; exits with its status
-corpora rex run --where right convert book.epub -o book-tf
-corpora rex run --where window --no-wait show book-tf  # a new tab, without waiting
-corpora rex workspace                                  # a tab: the terminal app beside a shell
-corpora rex scripts                                    # where the Lua scripts live
-```
-
-`rex run` prints one JSON object (`block_id`, `exit_code` when it waited, and
-`mac`, the Mac-app actions that were accepted). The scripts drive the Rex Mac
-app through its own actions: a new tab is brought forward with
-`session.select`, and a failed command's tab is flagged with
-`client.tab.unread` (its pane is zoomed too). With no app attached, the server
-does the focusing instead. In the terminal app, tick **Run in a Rex pane** to run TEI/PDF conversions and
-validation this way. EPUB progress appears directly in the Convert screen.
-
-The scripts are plain `rex do` scripts (`run.lua`, `workspace.lua`), and
-`actions.lua` adds command-palette actions (`corpora_workspace`,
-`corpora_convert`, `corpora_validate`, `corpora_show`). Load it from your Rex
-configuration, then run `rex config reload`:
-
-```lua
--- corpora_command = "/opt/homebrew/bin/corpora"  -- if `corpora` is not on the panes' PATH
-dofile("/path/printed/by/corpora rex scripts/actions.lua")
-rex.bind("shift+cmd+k", "corpora_workspace")
 ```
 
 ### Schema

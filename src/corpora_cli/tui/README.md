@@ -5,8 +5,7 @@ corpora tui
 ```
 
 The first launch builds the locked crate with Cargo in the user cache. Set
-`CORPORA_RATATUI_BIN` to an existing release binary to skip that build. A Rex
-workspace uses the same launcher.
+`CORPORA_RATATUI_BIN` to an existing release binary to skip that build.
 
 The app invokes the shared CLI for source listing, conversion, history,
 validation, saved jobs and dataset browsing. Core supplies the conversion and
@@ -19,7 +18,7 @@ and paste events.
 | Import | Arrows and Space select files. o browses a directory, p edits a path with Tab completion, v shows options, c converts. |
 | Queue | Follow the current phase and log. l toggles the log, r retries a failed job. |
 | Completed | Arrows select a conversion. Enter opens a successful dataset, v validates it, p validates another path, j looks up a saved job, d downloads a bundle. |
-| Dataset | Arrows browse the tree. Enter expands a node. r shows reading text, h shows XHTML, f shows features. On macOS with Swift installed, w opens the selected EPUB document in a WebKit window. Drag across text to see the owning Core element IDs in the preview and highlight their visible tree rows. Right on a leaf focuses its preview; Left returns to the same node. Tab also switches panes. Escape returns to Completed. |
+| Dataset | Arrows browse the tree. Enter expands a node. r shows reading text, h shows XHTML, f shows features. On macOS, w opens the selected EPUB document in a WebKit window. Drag across text to see the owning Core element IDs in the preview and highlight their visible tree rows. Right on a leaf focuses its preview; Left returns to the same node. Tab also switches panes. Escape returns to Completed. |
 
 ## Local measurements
 

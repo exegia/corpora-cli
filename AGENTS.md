@@ -7,8 +7,8 @@ sidecar job protocol), and `validate` and `show` run its `corpus-validate`
 package. There is no `corpora-py` dependency; do not reintroduce one. The
 `corpora-core` executables remain separate and optional; do not imply that this
 package or the Homebrew formula bundles them. The same holds for Cargo
-(`corpora tui`, Ratatui app in `src/corpora_cli/tui`) and Rex (`corpora rex`, Lua
-scripts in `src/corpora_cli/rex`): both are optional and discovered on `PATH`.
+(`corpora tui`, Ratatui app in `src/corpora_cli/tui`): it is optional and
+discovered on `PATH`.
 
 The CLI owns local execution. Run CPU- or GPU-intensive conversion and validation
 through Core tools in the terminal or the sidecar alongside the client app. Put

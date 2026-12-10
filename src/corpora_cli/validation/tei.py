@@ -2,12 +2,13 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
-from corpora_cli.core_archive import CoreFailureError, CoreRequestError
 from corpora_cli.validation import reports
+from corpora_cli.validation.core import CoreFailureError, CoreRequestError
 
 
-def coverage_report(source: Path, output: Path) -> tuple[int, dict]:
+def coverage_report(source: Path, output: Path) -> tuple[int, dict[str, Any]]:
     if not source.is_dir():
         raise CoreRequestError(
             "TEI coverage requires a TF directory or converted bundle.", "bad_options"

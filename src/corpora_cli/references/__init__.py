@@ -208,5 +208,6 @@ def retrieve(
         raise ui.fail("invalid endpoint or snapshot JSON") from exc
     _verify(core, selection, text)
     locator = selection.locators[0]
+    assert isinstance(locator, core.TextLocator)  # _verify refused anything else
     # The resolver requires stored text to already match its normalization policy.
     typer.echo(json.dumps({"text": text.text[locator.start : locator.end]}, ensure_ascii=False))

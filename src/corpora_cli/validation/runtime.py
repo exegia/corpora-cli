@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from corpora_cli.core_tools import find_executable
+from corpora_cli.tools import find_executable
 
 _REVISION = "da4d6a12bc57aa7660cf5502d1bc47eda650d43c"  # corpora-core v1.0.1
 _SOURCE = (

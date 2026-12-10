@@ -85,9 +85,11 @@ def discover_core_python() -> Path | None:
         python = Path(configured).expanduser().absolute()
         return python if python.is_file() and os.access(python, os.X_OK) else None
     validator = discover_validator()
+    if validator is None:
+        return None
     if validator == validator_path():
         return validator.with_name("python")
-    return _shebang_interpreter(validator) if validator is not None else None
+    return _shebang_interpreter(validator)
 
 
 def locate_tf_dir(root: Path) -> Path | None:
@@ -98,7 +100,7 @@ def locate_tf_dir(root: Path) -> Path | None:
     return hits[0].parent if hits else None
 
 
-@contextmanager
+@contextmanager  # pyright: ignore[reportDeprecated]
 def staged(target: Path) -> Iterator[Staged]:
     """Yield an archive for `target`: itself, or a ZIP of a bundle's ``.tf`` files."""
     if target.is_file():

@@ -8,7 +8,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from corpora_cli.core_tools import find_executable
+from corpora_cli.tools import find_executable
 
 # Default character-slot bound for local EPUB jobs. corpora-core has no fixed
 # ceiling, so callers may raise it; the core's 500 MiB byte limits still apply.
