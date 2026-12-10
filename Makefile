@@ -42,7 +42,11 @@ pytest: ## Lint + test the corpora_cli Python package (uv-managed venv)
 install-script: ## Lint install.sh exactly like CI's brew style (shellcheck --enable=all + shfmt)
 	brew style install.sh
 
-ci: style audit install test pytest ## Everything the PR check job runs
+# Homebrew distribution is deferred while Formula/cli.rb is absent, so `ci`
+# runs only the Python checks; the formula steps return with the file.
+FORMULA_STEPS := $(if $(wildcard Formula/cli.rb),style audit install test)
+
+ci: $(FORMULA_STEPS) pytest ## Everything the PR check job runs
 
 # ── Terminal app ──────────────────────────────────────────────────────────────
 TUI_APP := src/corpora_cli/tui

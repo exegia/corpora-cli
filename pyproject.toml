@@ -49,7 +49,8 @@ dev = [
 
 [tool.pytest.ini_options]
 # Tests live beside the code they cover, in each package's `tests` directory.
-testpaths = ["src/corpora_cli"]
+# The top-level `tests` directory covers the scripts under `examples`.
+testpaths = ["src/corpora_cli", "tests"]
 # `target` is the Ratatui crate's Cargo build tree.
 norecursedirs = [".*", "target"]
 
