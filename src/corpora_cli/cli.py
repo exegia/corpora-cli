@@ -61,6 +61,7 @@ import contextlib
 import gc
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -821,6 +822,23 @@ rex_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(rex_app)
+
+
+@rex_app.command("tf", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def rex_tf(ctx: typer.Context) -> None:
+    """Browse Text-Fabric in Leaf from the current Rex pane.
+
+    Use demo for the bundled fixture, prepare SOURCE PACKAGE for a new snapshot,
+    open SOURCE_OR_PACKAGE to browse locally, publish PACKAGE to save, or reopen CORPUS_UUID
+    to resume a saved view.
+    """
+    python = core_archive.discover_core_python()
+    if python is None:
+        raise ui.fail("Install Core's corpus-validate runtime or set CORPORA_CORE_PYTHON.")
+    script = Path(__file__).with_name("leaf") / "tf_browser.py"
+    code = subprocess.call([python, script, *ctx.args])
+    if code:
+        raise typer.Exit(code)
 
 
 class PaneWhere(StrEnum):

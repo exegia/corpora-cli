@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" />
+  <title>Text-Fabric · Leaf</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 16px system-ui;
+    }
+    body {
+      max-width: 66rem;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+    header,
+    nav,
+    form {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+    h1 {
+      font:
+        2rem Georgia,
+        serif;
+    }
+    label,
+    button,
+    select,
+    textarea {
+      font: inherit;
+    }
+    #passage {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font:
+        1.5rem/1.8 Georgia,
+        serif;
+      border-block: 1px solid #8887;
+      padding: 1rem 0;
+    }
+    .token {
+      all: unset;
+      cursor: pointer;
+      white-space: pre-wrap;
+    }
+    .token:hover,
+    .token:focus-visible {
+      outline: 1px solid;
+    }
+    [aria-pressed="true"] {
+      background: #ffe3a0;
+      color: #252117;
+    }
+    #details {
+      max-height: min(18rem, 32vh);
+      overflow: auto;
+      border-inline-start: 2px solid #8887;
+      padding-inline: .8rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #hits button {
+      margin: 0.15rem;
+    }
+    textarea {
+      width: min(24rem, 85vw);
+    }
+    #status {
+      min-height: 1.4rem;
+    }
+  </style>
+  <h1>Text-Fabric</h1>
+  <header>
+    <label
+      >Section
+      <select id="sections"></select></label
+    ><button id="previous">Previous</button><button id="next">Next</button
+    ><output id="position"></output>
+  </header>
+  <p id="passage" dir="auto"></p>
+  <nav>
+    <button id="toggle" disabled>Select inspected nodes</button
+    ><output id="selected"></output>
+  </nav>
+  <pre id="details"></pre>
+  <form id="search">
+    <label
+      >Context-Fabric query<br /><textarea
+        id="query"
+        placeholder="word lemma=café"
+        required
+      ></textarea></label
+    ><button>Search</button>
+  </form>
+  <p id="count"></p>
+  <div id="hits"></div>
+  <p><button id="save" hidden>Save view to Corpora</button></p>
+  <p id="status" role="status"></p>
+  <script>
+    const el = (id) => document.getElementById(id);
+    let state;
+    function button(text, click) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text;
+      b.onclick = click;
+      return b;
+    }
+    function render(data) {
+      state = data;
+      const v = data.view;
+      el("sections").replaceChildren(
+        ...data.sections.map(
+          ([id, label]) => new Option(label, id, false, id === v.section),
+        ),
+      );
+      el("passage").replaceChildren(
+        ...data.runs.map((run) => {
+          const b = button(run.text, () =>
+            act({ action: "inspect", ids: run.ids }),
+          );
+          b.className = "token";
+          b.dataset.nodes = run.ids.join(",");
+          b.setAttribute(
+            "aria-pressed",
+            run.ids.every((id) => v.selected.includes(id)),
+          );
+          return b;
+        }),
+      );
+      el("position").textContent = data.total
+        ? v.offset +
+          1 +
+          "–" +
+          Math.min(v.offset + 500, data.total) +
+          " of " +
+          data.total +
+          " slots"
+        : "Empty section";
+      el("previous").disabled = !v.offset;
+      el("next").disabled = v.offset + 500 >= data.total;
+      el("details").textContent = data.inspection.length
+        ? JSON.stringify(data.inspection, null, 2)
+        : "Click a word to inspect its features.";
+      el("selected").textContent =
+        "Selected nodes: " + (v.selected.join(", ") || "none");
+      el("toggle").disabled = !v.inspected.length;
+      el("toggle").textContent =
+        v.inspected.length && v.inspected.every((id) => v.selected.includes(id))
+          ? "Remove inspected nodes"
+          : "Select inspected nodes";
+      el("hits").replaceChildren(
+        ...v.hits
+          .slice(0, 50)
+          .map((ids) =>
+            button(ids.join(" · "), () => act({ action: "inspect", ids })),
+          ),
+      );
+      el("count").textContent = v.query
+        ? (v.hits.length > 50 ? "First 50" : v.hits.length) +
+          " results for " +
+          v.query
+        : "";
+      el("save").hidden = !data.signed;
+    }
+    async function act(command) {
+      try {
+        const res = await fetch("action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        });
+        if (!res.ok) throw Error(await res.text());
+        render(await res.json());
+        el("status").textContent =
+          command.action === "save" ? "View saved." : "";
+      } catch (error) {
+        el("status").textContent = error.message;
+      }
+    }
+    el("sections").onchange = (e) =>
+      act({ action: "section", id: Number(e.target.value) });
+    el("previous").onclick = () =>
+      act({ action: "page", offset: Math.max(0, state.view.offset - 500) });
+    el("next").onclick = () =>
+      act({ action: "page", offset: state.view.offset + 500 });
+    el("toggle").onclick = () =>
+      act({ action: "select", ids: state.view.inspected });
+    el("search").onsubmit = (e) => {
+      e.preventDefault();
+      act({ action: "search", query: el("query").value });
+    };
+    el("save").onclick = () => act({ action: "save" });
+    fetch("page")
+      .then((r) => r.json())
+      .then((data) => {
+        render(data);
+        el("query").value = data.view.query;
+      })
+      .catch((e) => (el("status").textContent = e.message));
+  </script>
+</html>

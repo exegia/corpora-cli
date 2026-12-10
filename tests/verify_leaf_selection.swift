@@ -2,12 +2,12 @@ import Foundation
 import AppKit
 import WebKit
 // Run against the loopback URL of the two-chapter repaired comparison.
-guard CommandLine.arguments.count == 2,
+guard (2...3).contains(CommandLine.arguments.count),
       let url = URL(string: CommandLine.arguments[1]), url.host == "127.0.0.1" else {
     print("Usage: swift tests/verify_leaf_selection.swift http://127.0.0.1:PORT/index.html")
     exit(64)
 }
-let js = #"""
+let comparisonJS = #"""
 await new Promise(r=>setTimeout(r,300));
 const wait = ms => new Promise(r => setTimeout(r,ms));
 const assert = (v,m) => {if (!v) throw Error(m)};
@@ -38,6 +38,7 @@ select(nodes(sf.contentDocument,194));
 assert(document.querySelector('[aria-live]').textContent.includes('391'),'validated location');
 return {status:document.querySelector('[aria-live]').textContent,hasDuplicate:true,unicode:'🪴',asset:'moon.svg',repaired:true}
 """#
+let js = CommandLine.arguments.count == 3 ? try String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8) : comparisonJS
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let config = WKWebViewConfiguration()
