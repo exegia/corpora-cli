@@ -11,7 +11,6 @@ pub(crate) struct CorpusPicker {
     status: String,
     result: Option<Value>,
     validation: Option<Receiver<Result<Value, String>>>,
-    in_pane: bool,
     browser: Option<Browser>,
     list_area: Rect,
     input_area: Rect,
@@ -30,7 +29,6 @@ impl CorpusPicker {
             status: String::new(),
             result: None,
             validation: None,
-            in_pane: false,
             browser: None,
             list_area: Rect::default(),
             input_area: Rect::default(),
@@ -59,7 +57,6 @@ impl CorpusPicker {
         }
         let path = resolve(&self.path.value).to_string_lossy().into_owned();
         let install = self.result.as_ref().is_some_and(needs_validator);
-        let pane = self.in_pane;
         let (tx, rx) = mpsc::channel();
         self.validation = Some(rx);
         self.status = if install {
@@ -73,24 +70,7 @@ impl CorpusPicker {
                 if install {
                     install_validator()?;
                 }
-                if pane {
-                    if run(&["tui-validator"])?["available"] == false {
-                        return Ok(
-                            json!({"code":"core_unavailable","error":"The validation tool is not installed."}),
-                        );
-                    }
-                    run(&[
-                        "rex", "run", "--where", "below", "--label", "validate", "validate", &path,
-                    ])
-                    .and_then(|r| {
-                        r["exit_code"]
-                            .as_i64()
-                            .map(|code| json!({"valid":code == 0}))
-                            .ok_or_else(|| "Rex returned no validation exit status".to_owned())
-                    })
-                } else {
-                    validate(&path)
-                }
+                validate(&path)
             })();
             let _ = tx.send(data);
         });
@@ -207,7 +187,6 @@ impl CorpusPicker {
             }
         } else {
             match key.code {
-                KeyCode::F(2) if in_rex() => self.in_pane = !self.in_pane,
                 KeyCode::Tab | KeyCode::BackTab => self.input_focus = !self.input_focus,
                 KeyCode::Enter if self.input_focus => self.submit(),
                 KeyCode::Enter => self.choose(self.selection.selected().unwrap_or(0)),
@@ -325,15 +304,8 @@ impl CorpusPicker {
                 list,
                 &mut self.selection,
             );
-            let rex = if !in_rex() {
-                ""
-            } else if self.in_pane {
-                "   F2 Rex: on"
-            } else {
-                "   F2 Rex: off"
-            };
             frame.render_widget(
-                Paragraph::new(format!("[ Validate path ]   Tab Path / Files{rex}")),
+                Paragraph::new("[ Validate path ]   Tab Path / Files"),
                 action,
             );
         }

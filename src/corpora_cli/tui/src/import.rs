@@ -36,7 +36,6 @@ struct Request {
     output: PathBuf,
     repair: bool,
     save: bool,
-    pane: bool,
     id: String,
     max_slots: Option<u64>,
 }
@@ -52,8 +51,6 @@ impl Request {
         let mut args = vec![];
         if self.epub() {
             args.push("sidecar".into());
-        } else if self.pane {
-            args.extend(["rex", "run", "--where", "below", "--label", "convert"].map(String::from));
         }
         args.extend([
             "convert".into(),
@@ -298,7 +295,7 @@ fn run(
         .as_nanos();
     let row = json!({"id":format!("rust-{}-{id}",std::process::id()), "source":req.source, "path":req.output,
         "outcome":outcome,"stage":stage,"reason":reason,"job":req.id,
-        "request":{"source":req.source,"output":req.output,"repair":req.repair,"save":req.save,"pane":req.pane,"id":req.id,"maxSlots":req.max_slots}});
+        "request":{"source":req.source,"output":req.output,"repair":req.repair,"save":req.save,"id":req.id,"maxSlots":req.max_slots}});
     let record = Command::new("corpora")
         .args(["tui-history", "record"])
         .arg(row.to_string())
@@ -331,7 +328,6 @@ enum Target {
     Options,
     Repair,
     Save,
-    Pane,
     Convert,
     Retry,
     Log,
@@ -350,7 +346,6 @@ pub struct Import {
     job: String,
     repair: bool,
     save: bool,
-    pane: bool,
     options: bool,
     browsing: bool,
     editor: Option<Field>,
@@ -410,7 +405,6 @@ impl Import {
             job: String::new(),
             repair: false,
             save: false,
-            pane: false,
             options: false,
             browsing: false,
             editor: None,
@@ -703,7 +697,6 @@ impl Import {
             Target::Options => self.options = !self.options,
             Target::Repair => self.repair = !self.repair,
             Target::Save => self.save = !self.save,
-            Target::Pane => self.pane = !self.pane,
             Target::Convert => return self.convert(),
             Target::Retry => return self.retry(),
             Target::Log => self.show_log = !self.show_log,
@@ -740,7 +733,6 @@ impl Import {
                 output: target,
                 repair: epub && self.repair,
                 save: epub && self.save,
-                pane: !epub && self.pane,
                 id: if self.selected.len() == 1 && self.save && epub {
                     self.job.trim().into()
                 } else {
@@ -791,7 +783,6 @@ impl Import {
             output: self.resolve(row["output"].as_str()?),
             repair: row["repair"] == true,
             save: row["save"] == true,
-            pane: row["pane"] == true,
             id: string(row, "id"),
             max_slots: row["maxSlots"].as_u64(),
         };
@@ -915,17 +906,6 @@ impl Import {
                             Target::Prompt(Field::Job),
                         ));
                     }
-                }
-                if in_rex()
-                    && self.selected.iter().any(|p| {
-                        !p.extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
-                    })
-                {
-                    actions.push((
-                        format!("[x] {} Run in Rex pane", check(self.pane)),
-                        Target::Pane,
-                    ));
                 }
             }
         }
@@ -1089,7 +1069,6 @@ impl Import {
             KeyCode::Char('e') => self.repair = !self.repair,
             KeyCode::Char('s') => self.save = !self.save,
             KeyCode::Char('j') if self.save => self.edit(Field::Job),
-            KeyCode::Char('x') if in_rex() => self.pane = !self.pane,
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(i) = self.filtered().get(self.index) {
                     self.toggle(*i);
@@ -1430,9 +1409,6 @@ impl Import {
     }
 }
 
-fn in_rex() -> bool {
-    env::var_os("REX_BLOCK").is_some() || env::var_os("REX_SESSION").is_some()
-}
 fn check(value: bool) -> &'static str {
     if value {
         "[x]"
@@ -1516,7 +1492,6 @@ mod tests {
             output: "/output".into(),
             repair: false,
             save: false,
-            pane: false,
             id: String::new(),
             max_slots: None,
         };
@@ -1538,7 +1513,6 @@ mod tests {
             output: "/out".into(),
             repair: true,
             save: true,
-            pane: true,
             id: String::new(),
             max_slots: Some(123),
         };
@@ -1563,18 +1537,7 @@ mod tests {
         req.source = "/work/book.pdf".into();
         assert_eq!(
             req.arguments(),
-            [
-                "rex",
-                "run",
-                "--where",
-                "below",
-                "--label",
-                "convert",
-                "convert",
-                "/work/book.pdf",
-                "--output",
-                "/out"
-            ]
+            ["convert", "/work/book.pdf", "--output", "/out"]
         );
     }
     #[test]
@@ -1657,7 +1620,6 @@ mod tests {
             output: "book-tf".into(),
             repair: false,
             save: false,
-            pane: false,
             id: String::new(),
             max_slots: None,
         });
