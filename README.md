@@ -1,343 +1,193 @@
 <p align="center">
-  <img src="https://docs.exegia.co/images/cli/git-banner.png" alt="corpora logo">
+  <img src="https://docs.exegia.co/images/cli/git-banner.png" alt="corpora">
 </p>
 
-# corpora/cli
+<h1 align="center">corpora-cli</h1>
 
-**Docs:** [docs.exegia.co/cli](https://docs.exegia.co/cli): install, every command, and what each option does.
+<p align="center">
+  <b>Turn an EPUB, TEI or PDF into a text corpus you can check, read and cite, from the terminal.</b>
+</p>
 
-The local worker protocol for the desktop app is documented in
-[Sidecar protocol v1](https://docs.exegia.co/cli/sidecar-protocol-v1). `corpora sidecar --protocol 1`
-and `corpora convert` implement its first EPUB-to-Text-Fabric job. The
-`corpora-core` converters are separate executables and are not bundled with this
-package; the sidecar advertises EPUB conversion only when both EPUB tools are
-available on `PATH` or configured with their `CORPORA_*_BIN` variables.
+<p align="center">
+  <a href="https://github.com/exegia/corpora-cli/releases"><img src="https://img.shields.io/github/v/release/exegia/corpora-cli?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c" alt="Latest release"></a>
+  <a href="https://github.com/exegia/corpora-cli/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/exegia/corpora-cli/release.yml?style=for-the-badge" alt="Release workflow"></a>
+  <img src="https://img.shields.io/badge/python-3.13%2B-black?style=for-the-badge" alt="Python 3.13 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=for-the-badge" alt="MIT license"></a>
+</p>
 
-Prepare texts for **C-USX (Corpora’s extended USX)** and link exact passages
-across works. C-USX is the direction for document interchange; reference linking
-is available today. `corpora convert` writes Text-Fabric bundles with the
-`corpora-core` converters.
+<p align="center">
+  <a href="https://docs.exegia.co/cli">Docs</a> ·
+  <a href="https://docs.exegia.co/cli/commands">Commands</a> ·
+  <a href="https://docs.exegia.co/cli/sidecar-protocol-v1">Sidecar protocol</a>
+</p>
 
-![GitHub Release](https://img.shields.io/github/v/release/exegia/corpora-cli?sort=semver&display_name=tag&style=for-the-badge&color=%23d2a24c)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/exegia/corpora-cli/release.yml?style=for-the-badge)
-![Static Badge](https://img.shields.io/badge/license-MIT-black?style=for-the-badge)
-![Static Badge](https://img.shields.io/badge/homebrew-exegia%2Fcorpora%2Fcli-black?style=for-the-badge)
+![Convert an EPUB in the terminal app, then open the result and read a chapter](.github/assets/readme/tui.gif)
 
-![Create a manual link with Python, retrieve its exact passage with the CLI, and reject a stale revision](https://docs.exegia.co/images/cli/corpora-references.gif)
+## What it is
 
-`corpora` is the command-line and terminal-UI layer over
-[corpora-core](https://github.com/exegia/corpora-core): it converts sources,
-validates the result and browses it through Context-Fabric, all by running
-core's own tools. `corpora tui` opens the same features as a terminal app.
-Its reference commands use
-[corpora-linking](https://github.com/exegia/corpora-linking), the independent,
-open-source Python package. Both automatic citations and reader-created links
-use the same version-aware reference model.
+`corpora` is a command line for building text corpora.
 
-**What works now:** create manual links through the Python package; check their
-JSON and retrieve exact text selections through the released CLI. Corpora’s
-Python integration can bind anchors and export approved links into supplied
-C-USX documents.
+It converts a book or a scholarly edition into a
+[Text-Fabric](https://github.com/annotation/text-fabric) bundle, checks that
+the bundle loads, and lets you read it by chapter or by node. It also links
+exact passages between works.
 
-**What comes next:** a document-to-C-USX CLI conversion path and a convenient
-release of the new `references select` and `references create` commands
-implemented on this branch. PDF/EPUB/HTML-to-C-USX conversion is not yet a
-released CLI command.
+The conversion itself is done by the
+[corpora-core](https://github.com/exegia/corpora-core) tools. This CLI runs
+them, reports what happened and adds a terminal app on top.
 
-## Installation
-
-Install with [Homebrew](https://brew.sh) — one command, no separate tap step:
-Homebrew taps [`exegia/corpora`](https://github.com/exegia/corpora-cli)
-on the way in.
-
-```bash
-brew tap exegia/corpora https://github.com/exegia/corpora-cli.git
-brew install exegia/corpora/cli
-```
-
-Verify the install:
-
-```bash
-corpora --help
-```
-
-<img src="https://docs.exegia.co/images/cli/corpora-help.svg" alt="corpora --help output" width="760">
-
-### Without Homebrew
-
-On machines without Homebrew (Linux, or macOS where you'd rather not use a
-formula), install with the one-liner:
-
-1. It builds `corpora-cli` into its own virtualenv under `~/.corpora`.
-2. Resolves its dependencies (Typer, Rich, corpora-linking) from PyPI.
-3. Links the same command into `~/.local/bin`.
+## Install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash
 ```
 
-### Pin a release, or remove it later
+You need Python 3.13 or newer. The script builds `corpora` into `~/.corpora`
+and links it into `~/.local/bin`.
+
+```bash
+corpora --help
+```
+
+Pin a release, or remove it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --version vX.Y.Z
-```
-
-```bash
 curl -fsSL https://raw.githubusercontent.com/exegia/corpora-cli/main/install.sh | bash -s -- --uninstall
 ```
 
-`python3.13` is required; `uv` is used when present (faster resolver), else
-the `venv` module + `pip`. Relocate with `CORPORA_HOME` / `CORPORA_BIN`.
+Converting, validating and browsing also need the
+[Core tools](#core-tools), which are installed separately.
 
-## Start with reference linking
+## What you can do
 
-The released Homebrew CLI includes these offline commands:
+### Convert a source
+
+**Problem:** your text is an EPUB, a TEI edition or a PDF, and your analysis
+tools want a corpus.
+
+```bash
+corpora convert book.epub                      # writes ./book-tf
+corpora convert book.epub -o out --repair      # EPUB: apply Core's repair policy
+corpora convert edition.xml -- --choice edited # TEI; options after -- go to the converter
+corpora convert scan.pdf -- --languages eng+heb
+```
+
+![corpora convert writes a Text-Fabric bundle from an EPUB](.github/assets/readme/convert.gif)
+
+The bundle path is the only line on standard output, so it pipes cleanly.
+
+### Check the result
+
+**Problem:** a conversion can finish and still produce a corpus that will not
+load, or that two readers disagree about.
+
+```bash
+corpora validate book-tf
+corpora validate book-tf --json
+```
+
+![corpora validate loads the bundle and prints its checks](.github/assets/readme/validate.gif)
+
+It loads the corpus with Text-Fabric and with Context-Fabric and compares what
+they see. Exit code 0 means valid, 1 means not valid.
+
+### Read it
+
+**Problem:** you want to see what is inside without writing a script.
+
+```bash
+corpora show book-tf                    # sections and node types
+corpora show book-tf --ref chapter_1    # the text of a section
+corpora show book-tf --node 105         # one node and its features
+```
+
+![corpora show lists the sections and structure of a bundle](.github/assets/readme/show.gif)
+
+### Do all of it in one window
+
+**Problem:** you have a folder of books and do not want to type a command per
+file.
+
+```bash
+corpora tui
+```
+
+Pick files, convert them in a queue, then open, validate or retry each result.
+The recording at the top of this page shows it. The first launch builds the
+app with [Cargo](https://rustup.rs). Press `?` inside for the keys.
+
+### Link exact passages
+
+**Problem:** a citation should still point at the same words after the text is
+revised, or fail loudly if it cannot.
 
 ```bash
 corpora references check reference.json
 corpora references retrieve target.json --snapshot target-snapshot.json
 ```
 
-A reference connects a source selection to a target selection or work. It keeps
-a stable ID, relationship, creator and exact document versions. Retrieval checks
-the selected quote and context at the original Unicode character offsets. If
-an anchor is stale or ambiguous, it fails instead of choosing another passage.
+![Create a link, retrieve its passage, and reject a stale revision](https://docs.exegia.co/images/cli/corpora-references.gif)
 
-This branch also adds `references select` and `references create` for manual
-linking from snapshots. They need the next CLI release; `check` and `retrieve`
-are already released.
+A link stores the quote, its context and the document version. If the anchor
+is stale or ambiguous, retrieval fails. It never picks another passage.
+[Walkthrough](https://docs.exegia.co/cli/reference-linking).
 
-For a complete copy-and-run example that creates a link with Python and retrieves
-it through the CLI, see [the reference linking demo](https://docs.exegia.co/cli/reference-linking).
-The GIF above shows real command results using synthetic, offline text snapshots.
+### More commands
 
-## C-USX direction
-
-C-USX carries document text plus explicit reference boundaries and links. The
-Python integration preserves matching reference IDs when exporting approved
-links into C-USX. The database remains authoritative for working references;
-resolution, review and publication are separate states.
-
-Creating a local link does **not** approve it or publish it into C-USX. Native
-PDF/EPUB/HTML locations and original-to-converted mappings belong to the
-conversion/service integration, outside the reusable linking core. See
-[the Python integration documentation](https://github.com/exegia/corpora-py/tree/main/specs/reference-linking)
-for supported adapters and the opt-in API configuration.
-
-## Conversion and corpus workflow
-
-```text
-Commands: convert  validate  show  schema  reconcile  tui  references
-```
-
-### Convert
-
-Converts an EPUB, TEI or PDF source to a Text-Fabric bundle directory. The work
-is done by the separate [corpora-core](https://github.com/exegia/corpora-core)
-converters, which this package and the Homebrew formula do **not** install. Put
-them on `PATH` or point the matching variable at each executable:
-
-| Source | Tools needed | Variables |
-| --- | --- | --- |
-| EPUB (`.epub`) | `corpora-epub-check`, `epub-to-tf` | `CORPORA_EPUB_CHECK_BIN`, `CORPORA_EPUB_TO_TF_BIN` |
-| TEI (`.xml`, `.tei`, or a directory) | `tei-to-tf` | `CORPORA_TEI_TO_TF_BIN` |
-| PDF (`.pdf`) | `pdf-to-tf`, `corpora-pdf-extract` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
-
-```bash
-corpora convert book.epub -o book-tf
-corpora convert long-book.epub -o long-tf --max-slots 20000000 --repair
-corpora convert edition.xml -o edition-tf -- --choice edited
-corpora convert scan.pdf -o scan-tf -- --languages eng+heb
-```
-
-| Argument / option | Description |
+| Command | Use it to |
 | --- | --- |
-| `source` | Path to an EPUB, a TEI file or directory, or a PDF. |
-| `-f`, `--format` | `epub`, `tei` or `pdf`. Inferred from the file extension when omitted. |
-| `-o`, `--output` | New output directory (default: `./<slugified-source-name>-tf`). An existing path is refused. |
-| `--repair` | EPUB only: use the core converter's audited repair policy. |
-| `--max-slots` | EPUB and TEI: character-slot limit. EPUB defaults to 8,000,000 with no fixed ceiling; TEI uses the core converter's default. |
-| `-- OPTIONS` | TEI and PDF only: everything after `--` is passed to `tei-to-tf` or `pdf-to-tf` unchanged. |
+| `corpora explore BUNDLE -o DIR` | Write an inventory of a dataset, or export it as Markdown or a site |
+| `corpora graph BUNDLE -o DIR` | Export the knowledge graph and a reference site you can browse |
+| `corpora schema book.epub` | Extract the structure a source claims to have |
+| `corpora reconcile book-tf --schema book.schema.json` | Report what the conversion lost against that structure |
+| `corpora sidecar` | Serve conversion jobs to the desktop app ([protocol](https://docs.exegia.co/cli/sidecar-protocol-v1)) |
 
-The bundle path is the only line on standard output; progress and the
-converter's own output go to standard error. Exit codes: 0 converted, 1 the
-conversion failed (including a PDF below the core score gate), 2 a bad request
-or missing core tools, 130 cancelled. EPUB archives may be up to 500 MiB.
+Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 
-<img src="https://docs.exegia.co/images/cli/corpora-convert-help.svg" alt="corpora convert --help output" width="760">
+## Core tools
 
-### Save EPUB progress and the full bundle
+`corpora` finds each tool on `PATH`, or through the variable beside it.
 
-`corpora convert` runs the EPUB converter locally. Add `--job-id` to send progress and
-the full bundle to the API under your signed-in account. Set `CORPORA_USER_TOKEN` to a Supabase user access
-token. Use the same job ID, source, output and conversion options when retrying.
+| For | Tools | Variables |
+| --- | --- | --- |
+| EPUB | `corpora-epub-check`, `epub-to-tf` | `CORPORA_EPUB_CHECK_BIN`, `CORPORA_EPUB_TO_TF_BIN` |
+| TEI | `tei-to-tf` | `CORPORA_TEI_TO_TF_BIN` |
+| PDF | `pdf-to-tf`, `corpora-pdf-extract` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
+| `validate`, `show` | `corpora-validate` | `CORPORA_VALIDATE_BIN`, `CORPORA_CORE_PYTHON` |
+| `explore`, `graph` | the Doc4CF worker | `CORPORA_DOC4CF_BIN` |
 
-```sh
-JOB_ID=$(uuidgen)
-corpora convert book.epub -o book-tf --job-id "$JOB_ID"
-```
+Get them from [corpora-core](https://github.com/exegia/corpora-core). If one
+is missing, the command says which and exits with code 2.
 
-Use `--api-url` to select an API deployment with the handoff endpoints (default
-`https://api.exegia.co`). `--repair` and `--max-slots` apply to the local converter.
-The terminal prints the job ID on success. A client app can spawn
-`corpora sidecar convert` with those same arguments to stream JSON progress and
-receive the bundle endpoint, size and SHA-256 on success. [Client contract](https://docs.exegia.co/cli/sidecar-protocol-v1#one-conversion-per-client-process).
-
-The sibling `.book-tf.handoff/` directory
-holds the receipt and, until completion is acknowledged, the full ZIP for retries.
-An interrupted conversion with no terminal sidecar result requires inspecting the
-local output before starting a new job. An interrupted transfer can be retried directly.
-
-Poll `GET /v1/sidecar/epub/jobs/{job_id}` using your bearer token. Once its status
-is `succeeded`, `GET /v1/sidecar/epub/jobs/{job_id}/bundle` returns the private
-download URL, size and SHA-256 of the ZIP. The download URL expires in five minutes.
-
-### Validate
-
-Checks that Text-Fabric and Context-Fabric can both load a corpus and agree
-about it. The check is corpora-core's `corpora-validate`, found through
-`CORPORA_VALIDATE_BIN` or on `PATH`.
-
-Use `corpora validate BUNDLE --tei-report REPORT` for an offline TEI feature
-coverage check. Add `--json` to print the verdict. A failed coverage check exits 1.
-For a dataset inventory, run `corpora explore BUNDLE -o INVENTORY`. Use
-`--report markdown` or `--report site` to export documentation. Model-assisted
-analysis requires `--report analyze` and an explicit `--model`.
-Use `corpora graph BUNDLE -o GRAPH` to generate the reference site with
-`diagram.html` and `knowledge_graph.json`. These reports use the separately
-installed Core worker on PATH or configured via `CORPORA_DOC4CF_BIN`.
+## Develop
 
 ```bash
-corpora validate book-tf           # a bundle directory from `corpora convert`
-corpora validate book.zip          # or a .corpus archive
-corpora validate book-tf --json    # the verdict as one JSON object on stdout
+uv sync
+uv run pytest
+make tui-test    # the terminal app's Cargo tests
 ```
 
-A bundle directory is staged as a ZIP of its `.tf` files first. Exit codes: 0
-valid, 1 not valid (or the validator crashed), 2 a bad request, a refusal from
-core (an unsupported or oversized archive) or a missing validator.
+The GIFs on this page are recorded with [VHS](https://github.com/charmbracelet/vhs)
+from the tapes in `.github/scripts/readme-demos`. Run `generate.sh` there to
+record them again. Notes on the terminal app are in
+[its README](src/corpora_cli/tui/README.md).
 
-<img src="https://docs.exegia.co/images/cli/corpora-validate.svg" alt="corpora validate output">
+## Thanks to
 
-`validate` answers "is the corpus internally sound?". Whether it faithfully
-represents the document it was converted from is what `schema` and `reconcile`
-check ([#41](https://github.com/exegia/corpora-cli/issues/41)).
-
-### Show
-
-Browses a corpus through Context-Fabric: the section tree and node types, the
-passages under a section, or one node.
-
-```bash
-corpora show book-tf                       # manifest, sections and node types
-corpora show book-tf --ref "chapter_1"     # the passages under a section
-corpora show book-tf --node 105            # one node: features and context
-corpora show book-tf --sections --parent "chapter_1" --limit 20   # page through a level
-corpora show book-tf --versions            # the version history
-corpora show book-tf --ref "chapter_1" --text-format text-orig-full
-corpora show book-tf --ref "chapter_1" --offset 50 --limit 25 --json
-```
-
-The reads are corpora-core's (`corpus_validate.read_archive`). Core has no
-command for them yet, so they run under the Python interpreter of the
-environment that owns `corpora-validate`; set `CORPORA_CORE_PYTHON` when that
-cannot be worked out. `--json` prints core's result as one JSON object. Exit
-codes are as for `validate`.
-
-### Terminal app
-
-```bash
-corpora tui
-```
-
-`corpora tui` opens the **Ratatui** terminal app. The first launch builds the
-locked Rust executable with Cargo and caches it; set `CORPORA_RATATUI_BIN` to an
-existing binary to skip that build. The app runs the same `corpora` commands as
-the shell, with the same local history and Core installation.
-[Controls and measurements](src/corpora_cli/tui/README.md).
-
-The app opens with **Import**, **Queue**, and **Completed** tabs below the header. Press 1–3 outside a text field to switch tabs, and t to switch the terminal palette. Paths typed in the app are read against the directory it was started in.
-
-Toggle one or more files in **Import**, paste a source path, or press **o** to open **Browse files**. As you type a source path, use ↑/↓ to highlight a match and Tab to complete it. Completing a folder shows its children. Esc dismisses the suggestions. In the browser, filter by name, use Tab and Enter to open a folder or select a file, or choose **Use this folder**. Press **c** to convert the selection in order. For multiple files, the output setting selects a parent folder. **Queue** shows the current file, pending files and sidecar stages. A retry resumes the failed file before continuing the batch. To keep a
-job in your account, start the TUI with your signed-in user's access token in
-`CORPORA_USER_TOKEN` and open **Conversion options** to select **Save progress and ZIP to my Corpora account**.
-Open **Conversion options** to change the output folder, enable EPUB repair, or enter a retry ID. Leave **Job ID** blank for a new job. Copy the ID to reopen it later, or reuse it
-with the same source and output to retry. Open **Completed** to browse local attempts across restarts. Select a failure to inspect its reason or retry its original inputs. Select a success to open the dataset or validate it. Click **Validate a corpus…** in the footer or press **F4** to choose a bundle directory, TF ZIP or `.corpus` archive, or paste its path. **Back** returns to your previous selection. Enter a saved job ID and press **Enter** to check progress. Choose **Download bundle** to save the full ZIP to a new filename. Downloads verify the size and
-SHA-256 before publishing the file. Local conversion also works offline.
-
-Press **[!]** beside a field or option to show what it does. In **Queue**, a red banner
-marks whether EPUB validation failed or the conversion stopped. Press **l** for the log or
-**r** to retry. **Validation** marks a failed check the same way, above its reasons,
-checks and stats. Press **?** for the full list of keyboard shortcuts.
-
-To work on the app itself, see [its README](src/corpora_cli/tui/README.md).
-
-```bash
-corpora sidecar convert book.epub -o book-tf --save-job
-corpora sidecar job "$JOB_ID"
-corpora sidecar job "$JOB_ID" -o book.zip
-```
-
-### Schema
-
-- Parses the schema of a document and outputs it as a JSON schema.
-- Normalises the source document into a reference schema — levels, units,
-  labels, and the opening word shingles used for alignment;
-
-```zsh
-corpora schema book.epub
-```
-
-### Reconcile
-
-```zsh
-corpora reconcile book-tf --schema book.schema.json --yes
-```
-
-- Locates those shingles in the archive's Text-Fabric slot stream and reports missing
-  units, extra units, boundary drift, length/label mismatches and reordering
-  (`RC001`–`RC008`), with optional append-only `.tf` patches for missing
-  structure.
-- The two sides name their structural levels differently (a Markdown or
-  OCR'd-PDF reference yields `h1`/`h2`).
-- Declares its own `@sectionTypes`, so reconciliation bridges them first and
-  compares **every mapped level pairwise** — a missing or drifted _part_ is
-  reported, not just chapter-level trouble.
-
-```bash
-# explicit mapping, reference side on the left
-corpora reconcile book-tf --schema book.schema.json \
-    --map h1=book --map h2=chapter
-
-# or persist the confirmed mapping next to the corpus for CI
-corpora reconcile book-tf --schema book.schema.json \
-    --map-file book.levelmap.json
-```
-
-With no `--map`, the mapping is inferred from depth alignment, unit counts
-and anchor concordance, printed with its evidence, and must be confirmed —
-pass `--yes` in scripts and CI.
-
-## Credits
-
-- **[Cody Kingham](https://github.com/Context-Fabric/context-fabric)** — for
-  [Context Fabric](https://github.com/Context-Fabric/context-fabric), the engine
-  that loads and queries every corpus this CLI validates and browses.
-- **[Will McGugan](https://github.com/textualize/rich)** — for
-  [Rich](https://github.com/textualize/rich), which every line this CLI prints
-  goes through.
+- [Dirk Roorda](https://github.com/annotation/text-fabric) for Text-Fabric,
+  the corpus format everything here writes and reads.
+- [Cody Kingham](https://github.com/Context-Fabric/context-fabric) for
+  Context-Fabric, the engine that loads and queries each corpus.
+- [Will McGugan](https://github.com/Textualize/rich) for Rich, which draws
+  every line this CLI prints.
+- [Sebastián Ramírez](https://github.com/fastapi/typer) for Typer, which
+  parses the commands.
+- The [Ratatui](https://github.com/ratatui/ratatui) maintainers for the
+  library behind the terminal app.
+- [Charm](https://github.com/charmbracelet/vhs) for VHS, which recorded the
+  GIFs.
 
 ## License
 
-[MIT](/LICENSE)
-
-### Release demos
-
-Each published GitHub Release gets a `corpora-cli-demos.zip` asset containing
-five CLI screenshots, the EPUB conversion GIF, the reference GIF and its
-transcript. The workflow runs against the release commit. Rerun it to replace
-the archive on that release.
-
-For a local preview, run `make docs` with uv, VHS, zip, the Core EPUB tools and
-Google Sans Code installed. It prints the temporary archive path. The generator
-and its fixtures live in `.github/scripts/release-demos/`.
+[MIT](LICENSE)
