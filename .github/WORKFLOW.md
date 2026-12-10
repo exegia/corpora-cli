@@ -17,6 +17,11 @@ serves. The lanes version the package and the tap infrastructure together
 (CLI code, formula changes, CI, docs); the tag the formula ships lives in
 `Formula/cli.rb` and never rides the lanes.
 
+> **Homebrew distribution is deferred.** `Formula/cli.rb` has been removed, so
+> `make ci` skips the formula steps and the release workflow skips the formula
+> bump. `install.sh` is the install path. Everything below about the formula
+> applies again once the file returns.
+
 Two uses of the same version series therefore coexist:
 
 - **`Formula/cli.rb`** — the corpora-cli release tag the formula
