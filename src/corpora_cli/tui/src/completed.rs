@@ -50,9 +50,7 @@ fn run(args: &[&str]) -> Result<Value, String> {
         }
         // The validator returns exit 1 for a successfully diagnosed invalid dataset.
         if output.status.success()
-            || (output.status.code() == Some(1)
-                && (data["valid"].is_boolean()
-                    || (args.first() == Some(&"rex") && data["exit_code"] == 1)))
+            || (output.status.code() == Some(1) && data["valid"].is_boolean())
         {
             return Ok(data.clone());
         }
@@ -79,10 +77,6 @@ fn dataset_path(id: &str) -> Result<String, String> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .ok_or_else(|| "History returned no dataset path".into())
-}
-
-fn in_rex() -> bool {
-    env::var_os("REX_BLOCK").is_some() || env::var_os("REX_SESSION").is_some()
 }
 
 fn resolve(raw: &str) -> PathBuf {
