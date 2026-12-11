@@ -36,5 +36,6 @@ from planned integrations.
   guide change in [corpora-docs](https://github.com/exegia/corpora-docs) alongside
   development. Whenever a new feature merges to production, update its CLI section
   with the released behavior and examples, link the production merge and verify the
-  published page. The Release demos workflow generates the preview archive. Use `make docs`
+  published page. Each release dispatches `cli-release` to corpora-docs, whose
+  Update CLI guide workflow drafts that change as a PR; review it there. The Release demos workflow generates the preview archive. Use `make docs`
   for a local copy and use the released assets for central guide changes.
