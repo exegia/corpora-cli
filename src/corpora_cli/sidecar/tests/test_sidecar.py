@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -218,6 +219,131 @@ def test_sidecar_streams_core_diagnostics_and_cleans_failed_staging(tmp_path, to
     assert not output.exists()
     assert not Path(accepted["staging_path"]).exists()
     sidecar.finish()
+
+
+ADOBE_FONTS = "http://ns.adobe.com/pdf/enc#RC"
+IDPF_FONTS = "http://www.idpf.org/2008/embedding"
+AES = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
+
+
+def _epub(path: Path, *encrypted: tuple[str, str]) -> Path:
+    """Write a minimal EPUB whose encryption.xml lists (algorithm, member) pairs."""
+    entries = "".join(
+        f'<enc:EncryptedData><enc:EncryptionMethod Algorithm="{algorithm}"/>'
+        f'<enc:CipherData><enc:CipherReference URI="{uri}"/></enc:CipherData>'
+        "</enc:EncryptedData>"
+        for algorithm, uri in encrypted
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
+        archive.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf"'
+            ' media-type="application/oebps-package+xml"/></rootfiles></container>',
+        )
+        archive.writestr("OEBPS/content.opf", "<package/>")
+        archive.writestr("OEBPS/chapter.xhtml", "<html><body><p>Text</p></body></html>")
+        archive.writestr("OEBPS/fonts/Body Font.otf", b"\x00obfuscated")
+        archive.writestr("fonts/00002.ttf", b"\x00obfuscated")
+        archive.writestr(
+            "META-INF/encryption.xml",
+            '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"'
+            f' xmlns:enc="http://www.w3.org/2001/04/xmlenc#">{entries}</encryption>',
+        )
+    return path
+
+
+def _events_until_finished(sidecar: SidecarProcess) -> list[dict[str, Any]]:
+    events = [sidecar.receive()]
+    while events[-1]["type"] != "finished":
+        events.append(sidecar.receive())
+    return events
+
+
+def test_sidecar_converts_an_epub_whose_only_encryption_is_font_obfuscation(tmp_path, tools):
+    source = _epub(
+        tmp_path / "fonts.epub",
+        (ADOBE_FONTS, "fonts/00002.ttf"),
+        (IDPF_FONTS, "OEBPS/fonts/Body%20Font.otf"),
+    )
+    output = tmp_path / "fonts-tf"
+    sidecar = SidecarProcess(tmp_path, tools)
+    sidecar.send(_start("start-fonts", source, output))
+    accepted = sidecar.receive()
+    assert accepted["type"] == "accepted"
+
+    events = _events_until_finished(sidecar)
+    diagnostics = [event for event in events if event["type"] == "diagnostic"]
+    assert diagnostics == [
+        {
+            "protocol": 1,
+            "job_id": accepted["job_id"],
+            "type": "diagnostic",
+            "severity": "warning",
+            "code": "EPUB_FONT_OBFUSCATION",
+            "message": "Embedded fonts are obfuscated; conversion does not use them",
+            "location": {"member": "META-INF/encryption.xml"},
+        }
+    ]
+    assert [event["phase"] for event in events if event["type"] == "progress"] == [
+        "validating",
+        "converting",
+        "finalizing",
+    ]
+    assert events[-1]["outcome"] == "succeeded"
+    assert events[-1]["outputs"] == [{"kind": "tf_bundle", "path": str(output)}]
+    assert (output / "sources" / "original.epub").read_bytes() == source.read_bytes()
+    sidecar.finish()
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_sidecar_blocks_an_encrypted_chapter_and_says_why(tmp_path, tools, monkeypatch, repair):
+    log = tmp_path / "tools.log"
+    monkeypatch.setenv("FAKE_TOOL_LOG", str(log))
+    source = _epub(
+        tmp_path / "locked.epub",
+        (ADOBE_FONTS, "fonts/00002.ttf"),
+        (AES, "OEBPS/chapter.xhtml"),
+    )
+    output = tmp_path / "locked-tf"
+    sidecar = SidecarProcess(tmp_path, tools)
+    sidecar.send(_start("start-locked", source, output, repair=repair))
+    accepted = sidecar.receive()
+    assert accepted["type"] == "accepted"
+
+    events = _events_until_finished(sidecar)
+    diagnostics = [event for event in events if event["type"] == "diagnostic"]
+    assert [(event["severity"], event["code"]) for event in diagnostics] == [
+        ("error", "EPUB_ENCRYPTED")
+    ]
+    finished = events[-1]
+    assert finished["outcome"] == "failed"
+    assert finished["outputs"] == []
+    assert finished["error"] == {
+        "code": "encrypted_epub",
+        "message": "This EPUB is encrypted (DRM-protected), so its text can't be converted.",
+    }
+    # Repair cannot help, so the exporter never runs.
+    assert [call[0] for call in _tool_calls(log)] == ["corpora-epub-check"]
+    assert not output.exists()
+    assert not Path(accepted["staging_path"]).exists()
+    sidecar.finish()
+
+
+def test_convert_epub_human_command_explains_an_encrypted_epub(
+    tmp_path, tools, monkeypatch, capsys
+):
+    source = _epub(tmp_path / "locked.epub", (AES, "OEBPS/chapter.xhtml"))
+    monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", str(tools[0]))
+    monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", str(tools[1]))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+    assert main(["convert", str(source), "--output", str(tmp_path / "out")]) == 1
+    captured = capsys.readouterr()
+    assert "EPUB_ENCRYPTED" in captured.err
+    assert "This EPUB is encrypted (DRM-protected)" in captured.err
+    assert not (tmp_path / "out").exists()
 
 
 def test_sidecar_cancels_and_reaps_the_converter_tree_before_terminal_event(tmp_path, tools):
