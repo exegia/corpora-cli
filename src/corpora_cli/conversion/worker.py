@@ -14,6 +14,11 @@ from typing import Any
 MAX_WORKER_FRAME_BYTES = 1024 * 1024
 MAX_DIAGNOSTIC_TEXT_BYTES = MAX_WORKER_FRAME_BYTES - 4096
 
+# Core blocks this code for encrypted content. Obfuscated fonts alone arrive as the
+# non-blocking EPUB_FONT_OBFUSCATION warning instead and do not stop a job.
+ENCRYPTED_CODE = "EPUB_ENCRYPTED"
+ENCRYPTED_MESSAGE = "This EPUB is encrypted (DRM-protected), so its text can't be converted."
+
 
 class WorkerFailureError(Exception):
     def __init__(self, code: str, message: str) -> None:
@@ -95,6 +100,7 @@ class _JsonReader:
 
     def __init__(self, stream: Any) -> None:
         self.stream = stream
+        self.blocking_codes: set[str] = set()
 
     def _peek(self) -> bytes:
         value = self.stream.peek(1)[:1]
@@ -286,6 +292,8 @@ class _JsonReader:
                 self._skip_value()
         if not code or not message:
             self._invalid()
+        if blocking:
+            self.blocking_codes.add(code)
         event: dict[str, Any] = {
             "type": "diagnostic",
             "severity": "error" if blocking else "warning",
@@ -353,7 +361,8 @@ class _JsonReader:
             self._invalid()
 
 
-def _run_checker(checker: Path, source: Path, max_slots: int) -> int:
+def _run_checker(checker: Path, source: Path, max_slots: int) -> tuple[int, set[str]]:
+    """Stream the checker's diagnostics; return its exit code and blocking codes."""
     try:
         process = subprocess.Popen(
             [str(checker), str(source), "--max-slots", str(max_slots)],
@@ -366,9 +375,10 @@ def _run_checker(checker: Path, source: Path, max_slots: int) -> int:
             "runtime_unavailable", "The EPUB validator could not start."
         ) from error
     assert process.stdout is not None
+    reader = _JsonReader(process.stdout)
     try:
-        _JsonReader(process.stdout).report()
-        return process.wait()
+        reader.report()
+        return process.wait(), reader.blocking_codes
     except KeyboardInterrupt:
         _stop_command(process, interrupted=True)
         raise
@@ -384,8 +394,11 @@ def run(
     source: Path, output: Path, checker: Path, converter: Path, repair: bool, max_slots: int
 ) -> int:
     _write_event({"type": "progress", "phase": "validating", "message": "Checking the EPUB"})
-    check_code = _run_checker(checker, source, max_slots)
+    check_code, blocking_codes = _run_checker(checker, source, max_slots)
 
+    # Repair cannot decrypt content, so encryption stops the job either way.
+    if check_code == 1 and ENCRYPTED_CODE in blocking_codes:
+        raise WorkerFailureError("encrypted_epub", ENCRYPTED_MESSAGE)
     if check_code == 1 and not repair:
         raise WorkerFailureError("invalid_epub", "EPUB validation found blocking issues.")
     if check_code not in (0, 1):
