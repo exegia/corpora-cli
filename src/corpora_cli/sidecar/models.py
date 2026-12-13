@@ -28,3 +28,4 @@ class Job:
     guard: threading.Lock = field(default_factory=threading.Lock)
     cancel_requested: bool = False
     finished: bool = False
+    archive: bool = False

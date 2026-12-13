@@ -32,6 +32,7 @@ def tools(tmp_path: Path) -> tuple[Path, Path]:
 class SidecarProcess:
     def __init__(self, tmp_path: Path, tools: tuple[Path, Path] | None) -> None:
         environment = os.environ.copy()
+        environment.setdefault("CORPORA_CORE_PYTHON", str(tmp_path / "missing-core-python"))
         environment["XDG_CACHE_HOME"] = str(tmp_path / "cache")
         if tools is None:
             environment["CORPORA_EPUB_CHECK_BIN"] = str(tmp_path / "missing-checker")
@@ -581,3 +582,31 @@ def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
     assert frames[0]["type"] == "accepted" and frames[-1]["outcome"] == "succeeded"
     assert frames[-1]["outputs"] == [{"kind": "tf_bundle", "path": str(out)}]
     assert (out / "sources/original.epub").read_bytes() == source.read_bytes()
+
+
+def test_local_archive_jobs_share_one_service(tmp_path, monkeypatch):
+    # A protocol worker double checks publication and service reuse independently of Core.
+    worker = _script(
+        tmp_path / "core-python",
+        """#!/usr/bin/env python3
+import json
+from pathlib import Path
+Path("finished.corpus").write_bytes(b"validated fixture")
+print(json.dumps({"type":"worker_result","outcome":"succeeded"}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    service = SidecarProcess(tmp_path, None)
+    assert "source_to_corpus" in service.ready["capabilities"]
+    for index in range(2):
+        source = tmp_path / "notes.md"
+        source.write_text("A note")
+        output = tmp_path / f"{index}.corpus"
+        request = _start(f"archive-{index}", source, output, options={})
+        request["operation"] = "source_to_corpus"
+        service.send(request)
+        assert service.receive()["type"] == "accepted"
+        terminal = _run_to_finish(service)
+        assert terminal["outputs"] == [{"kind": "corpus", "path": str(output)}]
+        assert output.read_bytes() == b"validated fixture"
+    service.finish()

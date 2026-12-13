@@ -100,7 +100,8 @@ def _handle_request(
                 {"operation", "input", "output", "options"},
                 request_id,
             )
-            if message.get("operation") != "epub_to_tf":
+            archive = message.get("operation") == "source_to_corpus"
+            if not archive and message.get("operation") != "epub_to_tf":
                 raise JobError(
                     "unsupported_operation", "This sidecar does not support that operation."
                 )
@@ -119,6 +120,8 @@ def _handle_request(
                 raise JobError(
                     "invalid_options", "The request contains unsupported conversion options."
                 )
+            if archive and options:
+                raise JobError("invalid_options", "Local archive conversion takes no options.")
             repair = options.get("repair", False)
             if type(repair) is not bool:
                 raise JobError("invalid_options", "The repair option must be a boolean.")
@@ -127,9 +130,14 @@ def _handle_request(
                 raise JobError(
                     "invalid_options", "The max_slots option must be a positive integer."
                 )
-            accepted = manager.start(
-                request_id, source.get("path"), output.get("path"), repair, max_slots
-            )
+            if archive:
+                accepted = manager.start(
+                    request_id, source.get("path"), output.get("path"), False, archive=True
+                )
+            else:
+                accepted = manager.start(
+                    request_id, source.get("path"), output.get("path"), repair, max_slots
+                )
         except JobError as error:
             write(_error(request_id, error.code, error.message))
             return False
