@@ -21,12 +21,23 @@ jobs:
                   ref: ${{ github.sha }}
                   persist-credentials: false
 
+            # corpora-core is private, so its checkout needs the automation App.
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+              id: core-token
+              with:
+                  app-id: ${{ secrets.AUTOMATION_APP_ID }}
+                  private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+                  owner: exegia
+                  repositories: corpora-core
+                  permission-contents: read
+
             - name: Check out the Core EPUB tools
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   repository: exegia/corpora-core
-                  ref: c5e1c0f18c52e2c8a3497686aa0c02acbb85a980
+                  ref: ce9a83caf27289067f3ec7dbc5185699b7b3032d # v2.1.0
                   path: .demo-core
+                  token: ${{ steps.core-token.outputs.token }}
                   persist-credentials: false
 
             - name: Install recording tools and typefaces

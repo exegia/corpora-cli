@@ -69,6 +69,30 @@ jobs:
             > "$RUNNER_TEMP/bump-formula.json"
           gh api "repos/$GH_REPO/dispatches" --input "$RUNNER_TEMP/bump-formula.json"
 
+      # exegia/corpora-docs compares this release with the previous one and
+      # opens a PR against its CLI guide when readers would notice a change.
+      # A docs failure must never fail a release that is already tagged.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: docs-token
+        continue-on-error: true
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: exegia
+          repositories: corpora-docs
+
+      - name: Request a CLI guide update in corpora-docs
+        if: ${{ steps.docs-token.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.docs-token.outputs.token }}
+        run: |
+          version="v$(make -s pkg-version)"
+          jq -n --arg version "$version" \
+            '{event_type: "cli-release", client_payload: {version: $version}}' \
+            > "$RUNNER_TEMP/cli-release.json"
+          gh api repos/exegia/corpora-docs/dispatches --input "$RUNNER_TEMP/cli-release.json"
+
       - name: Delete the release branch
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
