@@ -92,7 +92,7 @@ def _open_directory(path: Path) -> int:
     return descriptor
 
 
-def _resolve_input(value: object) -> Path:
+def _resolve_input(value: object, *, bounded: bool = True) -> Path:
     if not isinstance(value, str) or not value or "\0" in value:
         raise JobError("invalid_input", "Input must be an absolute local file path.")
     candidate = Path(value)
@@ -105,7 +105,7 @@ def _resolve_input(value: object) -> Path:
         raise JobError("invalid_input", "The EPUB input file is unavailable.") from error
     if not stat.S_ISREG(info.st_mode):
         raise JobError("invalid_input", "The EPUB input must be a regular file.")
-    if info.st_size > MAX_INPUT_BYTES:
+    if bounded and info.st_size > MAX_INPUT_BYTES:
         raise JobError("input_too_large", INPUT_TOO_LARGE)
     return resolved
 
@@ -264,6 +264,21 @@ def _publish_stage(job: Job) -> None:
         stage_info = os.fstat(stage_fd)
         if (stage_info.st_dev, stage_info.st_ino) != (job.stage_device, job.stage_inode):
             raise JobError("staging_changed", "The job staging directory changed unexpectedly.")
+        if job.archive:
+            os.link(
+                "finished.corpus",
+                job.output.name,
+                src_dir_fd=stage_fd,
+                dst_dir_fd=job.parent_fd,
+                follow_symlinks=False,
+            )
+            published = True
+            if not _remove_stage(job):
+                raise JobError(
+                    "cleanup_incomplete",
+                    f"Archive saved; remove staging directory {job.stage_path}.",
+                )
+            return
         os.unlink("source.epub", dir_fd=stage_fd)
         bundle_fd = os.open(
             "bundle",

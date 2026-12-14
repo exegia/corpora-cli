@@ -159,6 +159,13 @@ uv run pytest
 make tui-test    # the terminal app's Cargo tests
 ```
 
+`crates/corpora-core` is a git submodule of the private corpora-core repository,
+pinned to a commit of its `main` branch. You do not need it: a plain `git clone`
+leaves the directory empty, and the build and every test run on fakes. A
+`git clone --recursive` fails on that submodule unless your account can read the
+private repository. With access, `make core` fetches the pinned commit and
+`make core-status` shows it.
+
 The GIFs on this page are recorded with [VHS](https://github.com/charmbracelet/vhs)
 from the tapes in `.github/scripts/readme-demos`. Run `generate.sh` there to
 record them again. Notes on the terminal app are in

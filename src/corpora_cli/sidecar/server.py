@@ -10,6 +10,7 @@ from typing import Any, BinaryIO
 
 from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS
 
+from .browser import CorpusBrowser
 from .framing import MAX_FRAME_BYTES, PROTOCOL, _encode
 from .jobs import EpubJobManager
 from .models import JobError
@@ -86,6 +87,7 @@ def _handle_request(
     seen: set[str],
     manager: EpubJobManager,
     write: Any,
+    browser: CorpusBrowser | None = None,
 ) -> bool:
     if not isinstance(message, dict):
         raise ProtocolViolationError("invalid_request", "A request must be a JSON object.")
@@ -100,7 +102,8 @@ def _handle_request(
                 {"operation", "input", "output", "options"},
                 request_id,
             )
-            if message.get("operation") != "epub_to_tf":
+            archive = message.get("operation") == "source_to_corpus"
+            if not archive and message.get("operation") != "epub_to_tf":
                 raise JobError(
                     "unsupported_operation", "This sidecar does not support that operation."
                 )
@@ -119,6 +122,8 @@ def _handle_request(
                 raise JobError(
                     "invalid_options", "The request contains unsupported conversion options."
                 )
+            if archive and options:
+                raise JobError("invalid_options", "Local archive conversion takes no options.")
             repair = options.get("repair", False)
             if type(repair) is not bool:
                 raise JobError("invalid_options", "The repair option must be a boolean.")
@@ -127,9 +132,14 @@ def _handle_request(
                 raise JobError(
                     "invalid_options", "The max_slots option must be a positive integer."
                 )
-            accepted = manager.start(
-                request_id, source.get("path"), output.get("path"), repair, max_slots
-            )
+            if archive:
+                accepted = manager.start(
+                    request_id, source.get("path"), output.get("path"), False, archive=True
+                )
+            else:
+                accepted = manager.start(
+                    request_id, source.get("path"), output.get("path"), repair, max_slots
+                )
         except JobError as error:
             write(_error(request_id, error.code, error.message))
             return False
@@ -146,6 +156,13 @@ def _handle_request(
                 **accepted,
             }
         )
+        return False
+    if message_type == "query" and browser is not None:
+        try:
+            _check_fields(message, {"corpus", "query"}, request_id)
+            browser.query(request_id, message.get("corpus"), message.get("query"))
+        except JobError as error:
+            write(_error(request_id, error.code, error.message))
         return False
     if message_type == "cancel":
         try:
@@ -187,6 +204,7 @@ def serve(
     input_stream = stdin or sys.stdin.buffer
     output_stream = stdout or sys.stdout.buffer
     jobs = manager or EpubJobManager()
+    browser = CorpusBrowser(jobs.events)
     input_fd = input_stream.fileno()
     selector = selectors.DefaultSelector()
     selector.register(input_fd, selectors.EVENT_READ)
@@ -202,7 +220,10 @@ def serve(
 
     return_code = 0
     try:
-        write({"protocol": PROTOCOL, "type": "ready", "capabilities": jobs.capabilities})
+        capabilities = jobs.capabilities
+        if "source_to_corpus" in capabilities:
+            capabilities = [*capabilities, "corpus_query"]
+        write({"protocol": PROTOCOL, "type": "ready", "capabilities": capabilities})
         while True:
             while True:
                 try:
@@ -269,7 +290,7 @@ def serve(
                             jobs.cancel_all()
                             break
                         try:
-                            _handle_request(message, used_request_ids, jobs, write)
+                            _handle_request(message, used_request_ids, jobs, write, browser)
                         except ProtocolViolationError as error:
                             write(_protocol_error(error.code, error.message))
                             input_open = False
@@ -303,6 +324,7 @@ def serve(
         return_code = 1
         _silence_closed_output(output_stream)
     finally:
+        browser.close()
         if jobs.active_count():
             jobs.cancel_all()
             while jobs.active_count():

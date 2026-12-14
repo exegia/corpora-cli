@@ -60,6 +60,8 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: macos-latest
     steps:
+      # No `submodules:` here: crates/corpora-core is private and is fetched
+      # below with the automation App's token, after the fakes-only run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trust only the CLI formula in this disposable runner
@@ -73,11 +75,22 @@ jobs:
             brew trust --formula exegia/corpora/cli
           fi
 
-      - name: Style, audit, install, test
+      # Runs before the submodule is fetched, on every PR: crates/corpora-core is
+      # still empty here, exactly as it is for an outside contributor, who cannot
+      # clone the private repository. Everything in `make ci` must pass on the fakes.
+      - name: Style, audit, install, test (without corpora-core)
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: make ci
+
+      # corpora-core is private. Fork and Dependabot PRs get no secrets, so the
+      # action skips the fetch for them and the job still passes.
+      - name: Fetch the pinned corpora-core
+        uses: ./.github/actions/core-submodule
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
   review:
     name: review

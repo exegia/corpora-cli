@@ -33,6 +33,7 @@ def tools(tmp_path: Path) -> tuple[Path, Path]:
 class SidecarProcess:
     def __init__(self, tmp_path: Path, tools: tuple[Path, Path] | None) -> None:
         environment = os.environ.copy()
+        environment.setdefault("CORPORA_CORE_PYTHON", str(tmp_path / "missing-core-python"))
         environment["XDG_CACHE_HOME"] = str(tmp_path / "cache")
         if tools is None:
             environment["CORPORA_EPUB_CHECK_BIN"] = str(tmp_path / "missing-checker")
@@ -707,3 +708,210 @@ def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
     assert frames[0]["type"] == "accepted" and frames[-1]["outcome"] == "succeeded"
     assert frames[-1]["outputs"] == [{"kind": "tf_bundle", "path": str(out)}]
     assert (out / "sources/original.epub").read_bytes() == source.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("fmt", "expected"), [("pdf", ["--", "--max-pages", str(sys.maxsize)]), ("tei", [])]
+)
+def test_local_archive_lifts_the_pdf_page_limit(tmp_path, monkeypatch, fmt, expected):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    record = tmp_path / "argv.json"
+    cli = _script(
+        tmp_path / "corpora",
+        f"import json, sys\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
+    )
+    monkeypatch.setenv("CORPORA_CLI_BIN", str(cli))
+    source, bundle = tmp_path / f"book.{fmt}", tmp_path / "bundle"
+    Job().convert_source(source, fmt, bundle)
+    argv = json.loads(record.read_text())
+    assert argv[:6] == ["convert", str(source), "-f", fmt, "-o", str(bundle)]
+    assert argv[6:] == expected
+
+
+def test_local_archive_jobs_share_one_service(tmp_path, monkeypatch):
+    # A protocol worker double checks publication and service reuse independently of Core.
+    worker = _script(
+        tmp_path / "core-python",
+        """#!/usr/bin/env python3
+import json
+from pathlib import Path
+Path("finished.corpus").write_bytes(b"validated fixture")
+print(json.dumps({"type":"worker_result","outcome":"succeeded"}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    service = SidecarProcess(tmp_path, None)
+    assert "source_to_corpus" in service.ready["capabilities"]
+    for index in range(2):
+        source = tmp_path / "notes.md"
+        source.write_text("A note")
+        output = tmp_path / f"{index}.corpus"
+        request = _start(f"archive-{index}", source, output, options={})
+        request["operation"] = "source_to_corpus"
+        service.send(request)
+        assert service.receive()["type"] == "accepted"
+        terminal = _run_to_finish(service)
+        assert terminal["outputs"] == [{"kind": "corpus", "path": str(output)}]
+        assert output.read_bytes() == b"validated fixture"
+    service.finish()
+
+
+def test_corpus_queries_reuse_one_reader_and_answer_in_order(tmp_path, monkeypatch):
+    # A reader double counts how often it starts and echoes each query back.
+    starts = tmp_path / "starts"
+    reader = _script(
+        tmp_path / "core-python",
+        f"""import json, sys
+with open({str(starts)!r}, "a") as log:
+    log.write("start\\n")
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["query"]["op"] == "node":
+        error = {{"code": "invalid_query", "message": "No such node."}}
+        print(json.dumps({{"error": error}}), flush=True)
+    else:
+        print(json.dumps({{"result": {{"echo": request}}}}), flush=True)
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(reader))
+    sidecar = SidecarProcess(tmp_path, None)
+    assert "corpus_query" in sidecar.ready["capabilities"]
+    archive = str(tmp_path / "book.corpus")
+
+    sidecar.send(
+        {
+            "protocol": 1,
+            "type": "query",
+            "request_id": "q-1",
+            "corpus": {"path": archive},
+            "query": {"op": "overview"},
+        }
+    )
+    sidecar.send(
+        {
+            "protocol": 1,
+            "type": "query",
+            "request_id": "q-2",
+            "corpus": {"path": archive},
+            "query": {"op": "node", "node": 0},
+        }
+    )
+    first, second = sidecar.receive(), sidecar.receive()
+
+    assert first == {
+        "protocol": 1,
+        "type": "query_result",
+        "request_id": "q-1",
+        "result": {"echo": {"corpus": archive, "query": {"op": "overview"}}},
+    }
+    assert second == {
+        "protocol": 1,
+        "type": "error",
+        "request_id": "q-2",
+        "code": "invalid_query",
+        "message": "No such node.",
+    }
+    sidecar.finish()
+    assert starts.read_text() == "start\n"
+
+
+@pytest.mark.parametrize(
+    ("corpus", "query", "code"),
+    [
+        ({"path": "relative.corpus"}, {"op": "overview"}, "invalid_input"),
+        ({"path": "/books/book.epub"}, {"op": "overview"}, "invalid_input"),
+        ({"path": "/books/book.corpus"}, {"op": "delete"}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, {"op": []}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, {"op": {}}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, [], "invalid_query"),
+    ],
+)
+def test_corpus_queries_reject_bad_requests(tmp_path, monkeypatch, corpus, query, code):
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(_script(tmp_path / "core-python", "")))
+    sidecar = SidecarProcess(tmp_path, None)
+
+    sidecar.send(
+        {"protocol": 1, "type": "query", "request_id": "q-1", "corpus": corpus, "query": query}
+    )
+
+    error = sidecar.receive()
+    assert (error["type"], error["request_id"], error["code"]) == ("error", "q-1", code)
+    sidecar.finish()
+
+
+def _reader(tmp_path, monkeypatch, body: str) -> None:
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(_script(tmp_path / "core-python", body)))
+
+
+def _query(request_id: str, path: Path, op: str = "overview") -> dict[str, Any]:
+    return {
+        "protocol": 1,
+        "type": "query",
+        "request_id": request_id,
+        "corpus": {"path": str(path)},
+        "query": {"op": op},
+    }
+
+
+def test_an_oversized_answer_is_refused_and_the_reader_keeps_answering(tmp_path, monkeypatch):
+    _reader(
+        tmp_path,
+        monkeypatch,
+        """import json, sys
+for line in sys.stdin:
+    big = json.loads(line)["query"]["op"] == "node"
+    print(json.dumps({"result": {"text": "x" * (2_000_000 if big else 1)}}), flush=True)
+""",
+    )
+    sidecar = SidecarProcess(tmp_path, None)
+    archive = tmp_path / "book.corpus"
+
+    sidecar.send(_query("q-1", archive, "node"))
+    sidecar.send(_query("q-2", archive))
+
+    refused, answered = sidecar.receive(), sidecar.receive()
+    assert (refused["type"], refused["code"]) == ("error", "result_too_large")
+    assert answered == {
+        "protocol": 1,
+        "type": "query_result",
+        "request_id": "q-2",
+        "result": {"text": "x"},
+    }
+    sidecar.finish()
+
+
+def test_the_sidecar_exits_promptly_while_a_query_is_still_loading(tmp_path, monkeypatch):
+    _reader(tmp_path, monkeypatch, "import sys, time\nsys.stdin.readline()\ntime.sleep(600)\n")
+    sidecar = SidecarProcess(tmp_path, None)
+    sidecar.send(_query("q-1", tmp_path / "book.corpus"))
+    time.sleep(0.5)
+
+    started = time.monotonic()
+    sidecar.finish()
+
+    assert time.monotonic() - started < 5
+
+
+def test_text_pages_continue_inside_a_slot_longer_than_a_page(monkeypatch):
+    from corpora_cli.sidecar import browse_worker
+
+    class Text:
+        @staticmethod
+        def text(slots):
+            return "".join("ab" * 5 if slot == 2 else "." for slot in slots)
+
+    corpus = object.__new__(browse_worker.Corpus)
+    corpus.api = type("Api", (), {"T": Text})()
+    corpus.check_node = lambda node: node
+    corpus.slots = lambda node: (1, 2, 3)
+    monkeypatch.setattr(browse_worker, "TEXT_CHARS", 4)
+
+    pages, offset, char = [], 0, 0
+    while offset is not None:
+        page = corpus.text({"node": 9, "offset": offset, "char": char})
+        pages.append(page["text"])
+        offset, char = page["next"], page["next_char"]
+
+    assert "".join(pages) == ".ababababab."
+    assert all(len(text) <= 4 for text in pages)
