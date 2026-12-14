@@ -55,8 +55,15 @@ jobs:
             brew trust --formula exegia/corpora/cli
           fi
 
-      - name: Style, audit, install, test
+      # Without corpora-core first, as in pr.yml: the fakes-only path stays covered.
+      - name: Style, audit, install, test (without corpora-core)
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: make ci
+
+      - name: Fetch the pinned corpora-core
+        uses: ./.github/actions/core-submodule
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}

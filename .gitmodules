@@ -1,0 +1,4 @@
+[submodule "crates/corpora-core"]
+	path = crates/corpora-core
+	url = https://github.com/exegia/corpora-core.git
+	branch = main
