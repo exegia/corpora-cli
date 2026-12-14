@@ -1,0 +1,81 @@
+name: Fetch the corpora-core submodule
+description: >-
+  Check out the private exegia/corpora-core repository at the commit this
+  checkout pins in crates/corpora-core, using a short-lived, read-only token
+  from the automation GitHub App. Without the App secrets (forks, Dependabot)
+  it does nothing and reports `fetched=false`; the build and the tests must
+  not need the submodule.
+
+inputs:
+  app-id:
+    description: The automation App's id (secrets.AUTOMATION_APP_ID). Empty skips the fetch.
+    required: false
+    default: ""
+  private-key:
+    description: The automation App's private key (secrets.AUTOMATION_APP_PRIVATE_KEY).
+    required: false
+    default: ""
+
+outputs:
+  fetched:
+    description: "`true` when crates/corpora-core holds the pinned commit."
+    value: ${{ steps.verify.outputs.fetched || 'false' }}
+  sha:
+    description: The corpora-core commit this checkout pins.
+    value: ${{ steps.pin.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned commit
+      id: pin
+      shell: bash
+      run: echo "sha=$(git rev-parse HEAD:crates/corpora-core)" >> "$GITHUB_OUTPUT"
+
+    - name: Note that corpora-core is unavailable
+      if: ${{ inputs.app-id == '' || inputs.private-key == '' }}
+      shell: bash
+      env:
+        SHA: ${{ steps.pin.outputs.sha }}
+      run: |
+        {
+          echo "### corpora-core not fetched"
+          echo
+          echo "The automation App secrets are not available to this run (a fork or a bot PR),"
+          echo "so the private submodule at \`$SHA\` was skipped. The checks above ran on the fakes."
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    # Scoped to one repository and to reading its contents: this token cannot
+    # write anywhere and cannot read any other private repository.
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+      id: token
+      if: ${{ inputs.app-id != '' && inputs.private-key != '' }}
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: exegia
+        repositories: corpora-core
+        permission-contents: read
+
+    - name: Check out corpora-core at the pinned commit
+      if: ${{ steps.token.outcome == 'success' }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: exegia/corpora-core
+        ref: ${{ steps.pin.outputs.sha }}
+        path: crates/corpora-core
+        token: ${{ steps.token.outputs.token }}
+        persist-credentials: false
+
+    - name: Verify the checkout matches the pin
+      id: verify
+      if: ${{ steps.token.outcome == 'success' }}
+      shell: bash
+      env:
+        SHA: ${{ steps.pin.outputs.sha }}
+      run: |
+        actual="$(git -C crates/corpora-core rev-parse HEAD)"
+        [ "$actual" = "$SHA" ] || { echo "::error::crates/corpora-core is at $actual, expected $SHA"; exit 1; }
+        [ -f crates/corpora-core/Cargo.toml ] || { echo "::error::crates/corpora-core has no Cargo.toml"; exit 1; }
+        echo "fetched=true" >> "$GITHUB_OUTPUT"
+        echo "corpora-core at $SHA"

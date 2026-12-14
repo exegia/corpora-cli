@@ -17,6 +17,13 @@ progress and validation findings. The API owns authenticated access to recorded
 job state and results. Keep the shipped commands and protocol documented separately
 from planned integrations.
 
+- `crates/corpora-core` is a git submodule of the private `corpora-core`, pinned to
+  a commit of its `main`. This repository is public: never copy Core source, tests
+  or fixtures out of the submodule into tracked files, logs, artifacts or the
+  source distribution. The build and the tests must pass with the submodule
+  directory empty, on the fakes; outside contributors cannot clone it. To move the
+  pin, check out the new `main` commit inside the submodule and commit the changed
+  gitlink in its own PR.
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.
