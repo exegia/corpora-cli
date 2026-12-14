@@ -822,6 +822,9 @@ for line in sys.stdin:
         ({"path": "relative.corpus"}, {"op": "overview"}, "invalid_input"),
         ({"path": "/books/book.epub"}, {"op": "overview"}, "invalid_input"),
         ({"path": "/books/book.corpus"}, {"op": "delete"}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, {"op": []}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, {"op": {}}, "invalid_query"),
+        ({"path": "/books/book.corpus"}, [], "invalid_query"),
     ],
 )
 def test_corpus_queries_reject_bad_requests(tmp_path, monkeypatch, corpus, query, code):
