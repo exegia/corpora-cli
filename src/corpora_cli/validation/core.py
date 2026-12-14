@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import zipfile
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from corpora_cli.tools import bundle_root
 from corpora_cli.validation.runtime import discover_validator, validator_path
 
 VIEWS = ("manifest", "index", "sections", "content", "node", "versions")
@@ -84,6 +86,9 @@ def discover_core_python() -> Path | None:
         # Python locates the virtualenv relative to the invoked executable.
         python = Path(configured).expanduser().absolute()
         return python if python.is_file() and os.access(python, os.X_OK) else None
+    if bundle_root() is not None:
+        # The runtime bundle installs Core's validator beside this CLI.
+        return Path(sys.executable)
     validator = discover_validator()
     if validator is None:
         return None
