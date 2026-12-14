@@ -219,19 +219,35 @@ class Corpus:
         return self.items(self.api.L.d(parent, otype=below), query)
 
     def text(self, query):
+        """A page of a node's text: from slot `offset`, and `char` characters into it.
+
+        A page holds at most TEXT_SLOTS slots and TEXT_CHARS characters. When one slot
+        alone is longer (a long line), `next_char` continues inside it.
+        """
         node = self.check_node(query.get("node"))
         offset = query.get("offset", 0)
-        if type(offset) is not int or offset < 0:
-            raise QueryError("invalid_query", "offset must be ≥ 0.")
+        char = query.get("char", 0)
+        if type(offset) is not int or offset < 0 or type(char) is not int or char < 0:
+            raise QueryError("invalid_query", "offset and char must be integers ≥ 0.")
         slots = self.slots(node)
         chunk = list(slots[offset : offset + TEXT_SLOTS])
         text = self.api.T.text(chunk) if chunk else ""
-        end = offset + len(chunk)
+        while len(chunk) > 1 and len(text) - char > TEXT_CHARS:
+            chunk = chunk[: len(chunk) // 2]
+            text = self.api.T.text(chunk)
+        text = text[char:]
+        if len(text) > TEXT_CHARS:
+            following, following_char = offset, char + TEXT_CHARS
+        else:
+            end = offset + len(chunk)
+            following, following_char = (end if end < len(slots) else None), 0
         return {
             "node": node,
             "text": text[:TEXT_CHARS],
             "offset": offset,
-            "next": end if end < len(slots) else None,
+            "char": char,
+            "next": following,
+            "next_char": following_char,
             "slots": len(slots),
         }
 
