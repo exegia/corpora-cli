@@ -13,7 +13,7 @@ from typing import Any
 
 from corpora_cli.validation.core import discover_core_python
 
-from .framing import MAX_FRAME_BYTES, PROTOCOL, _encode
+from .framing import PROTOCOL, _encode
 from .models import JobError
 
 OPERATIONS = {"overview", "children", "text", "node", "nodes", "feature"}
@@ -63,7 +63,11 @@ class CorpusBrowser:
             self.requests.put(None)
         process, self.process = self.process, None
         if process is not None:
+            # Stop the reader first: the browser thread may be blocked reading its
+            # answer, and only the reader's exit ends that read.
             _stop(process)
+        if self.thread is not None:
+            self.thread.join(timeout=2)
 
     def _serve(self) -> None:
         while (item := self.requests.get()) is not None:
@@ -79,7 +83,9 @@ class CorpusBrowser:
                     "request_id": request_id,
                     "result": reply["result"],
                 }
-                if len(_encode(event)) > MAX_FRAME_BYTES:
+                try:
+                    _encode(event)
+                except JobError:
                     reply = {
                         "error": {
                             "code": "result_too_large",
@@ -137,14 +143,17 @@ class CorpusBrowser:
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
+    """End the reader, then close our end of its pipes. Safe to call twice."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
     for stream in (process.stdin, process.stdout):
         if stream is not None:
             try:
                 stream.close()
-            except OSError:
+            except (OSError, ValueError):
                 pass
-    try:
-        process.wait(timeout=1)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()

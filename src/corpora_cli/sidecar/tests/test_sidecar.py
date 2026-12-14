@@ -835,3 +835,80 @@ def test_corpus_queries_reject_bad_requests(tmp_path, monkeypatch, corpus, query
     error = sidecar.receive()
     assert (error["type"], error["request_id"], error["code"]) == ("error", "q-1", code)
     sidecar.finish()
+
+
+def _reader(tmp_path, monkeypatch, body: str) -> None:
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(_script(tmp_path / "core-python", body)))
+
+
+def _query(request_id: str, path: Path, op: str = "overview") -> dict[str, Any]:
+    return {
+        "protocol": 1,
+        "type": "query",
+        "request_id": request_id,
+        "corpus": {"path": str(path)},
+        "query": {"op": op},
+    }
+
+
+def test_an_oversized_answer_is_refused_and_the_reader_keeps_answering(tmp_path, monkeypatch):
+    _reader(
+        tmp_path,
+        monkeypatch,
+        """import json, sys
+for line in sys.stdin:
+    big = json.loads(line)["query"]["op"] == "node"
+    print(json.dumps({"result": {"text": "x" * (2_000_000 if big else 1)}}), flush=True)
+""",
+    )
+    sidecar = SidecarProcess(tmp_path, None)
+    archive = tmp_path / "book.corpus"
+
+    sidecar.send(_query("q-1", archive, "node"))
+    sidecar.send(_query("q-2", archive))
+
+    refused, answered = sidecar.receive(), sidecar.receive()
+    assert (refused["type"], refused["code"]) == ("error", "result_too_large")
+    assert answered == {
+        "protocol": 1,
+        "type": "query_result",
+        "request_id": "q-2",
+        "result": {"text": "x"},
+    }
+    sidecar.finish()
+
+
+def test_the_sidecar_exits_promptly_while_a_query_is_still_loading(tmp_path, monkeypatch):
+    _reader(tmp_path, monkeypatch, "import sys, time\nsys.stdin.readline()\ntime.sleep(600)\n")
+    sidecar = SidecarProcess(tmp_path, None)
+    sidecar.send(_query("q-1", tmp_path / "book.corpus"))
+    time.sleep(0.5)
+
+    started = time.monotonic()
+    sidecar.finish()
+
+    assert time.monotonic() - started < 5
+
+
+def test_text_pages_continue_inside_a_slot_longer_than_a_page(monkeypatch):
+    from corpora_cli.sidecar import browse_worker
+
+    class Text:
+        @staticmethod
+        def text(slots):
+            return "".join("ab" * 5 if slot == 2 else "." for slot in slots)
+
+    corpus = object.__new__(browse_worker.Corpus)
+    corpus.api = type("Api", (), {"T": Text})()
+    corpus.check_node = lambda node: node
+    corpus.slots = lambda node: (1, 2, 3)
+    monkeypatch.setattr(browse_worker, "TEXT_CHARS", 4)
+
+    pages, offset, char = [], 0, 0
+    while offset is not None:
+        page = corpus.text({"node": 9, "offset": offset, "char": char})
+        pages.append(page["text"])
+        offset, char = page["next"], page["next_char"]
+
+    assert "".join(pages) == ".ababababab."
+    assert all(len(text) <= 4 for text in pages)
