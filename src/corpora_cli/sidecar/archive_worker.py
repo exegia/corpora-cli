@@ -20,6 +20,28 @@ FIX = {
     "pdf": "Check the OCR language data and use a legible scan or a text-layer PDF.",
     "epub": "Correct the reported EPUB member, re-export the book and select it again.",
 }
+PHASES = ["validating", "validating", "converting", "validating_corpus", "finalizing"]
+CHECK_NAMES = {
+    "text_fabric_load": "Text-Fabric opens the archive",
+    "context_fabric_load": "Context-Fabric opens the archive",
+    "cfm_mmap_reload": "The memory-mapped cache reloads",
+    "stats_match": "Dataset statistics match",
+    "samples_match": "Feature samples match",
+    "shipped_cfm_load": "The shipped cache loads",
+    "shipped_cfm_match": "The shipped cache matches a fresh compilation",
+}
+
+
+def tf_header(path):
+    """Read a Text-Fabric file's metadata lines (`@node`, `@valueType=str`, ...)."""
+    meta = {}
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if not line.startswith("@"):
+                break
+            key, _, value = line[1:].rstrip("\n").partition("=")
+            meta[key] = value
+    return meta
 
 
 class Job:
@@ -30,7 +52,9 @@ class Job:
         print(json.dumps(event), file=sys.__stdout__, flush=True)
 
     def update(self, step, line):
-        phase = ["validating", "validating", "converting", "finalizing"][step]
+        """Report progress for step 0 received, 1 source check, 2 conversion,
+        3 corpus validation and 4 finalizing."""
+        phase = PHASES[step]
         self.emit(type="progress", phase=phase, message=line[:1200])
 
     def run(self, original):
@@ -75,9 +99,67 @@ class Job:
             self.make_text(source, bundle)
         else:
             self.convert_source(source, fmt, bundle)
+        roots = list(bundle.rglob("otype.tf"))
+        if len(roots) != 1:
+            raise ValueError("Expected one converted Text-Fabric dataset.")
+        root = roots[0].parent
+        self.describe_extraction(root)
         self.fix = "Review the Core validation reasons and regenerate the bundle."
-        self.update(3, "Compiling the Context-Fabric cache.")
-        self.package(source, fmt, bundle)
+        self.validate_corpus(root, fmt)
+        self.finalize(source, fmt, bundle, root)
+
+    def describe_extraction(self, root):
+        """Name every node type and feature the converter wrote (step 2)."""
+        node = edge = 0
+        for path in sorted(root.glob("*.tf")):
+            meta = tf_header(path)
+            name = path.stem
+            if name == "otype":
+                self.update(2, "Extracted the node types (`otype`).")
+            elif name == "oslots":
+                self.update(2, "Extracted the links from nodes to their slots (`oslots`).")
+            elif "config" in meta:
+                self.update(2, f"Extracted the text formats and sections (`{name}`).")
+            elif "edge" in meta:
+                edge += 1
+                self.update(2, f"Extracted edge feature `{name}`.")
+            else:
+                node += 1
+                kind = meta.get("valueType", "str")
+                self.update(2, f"Extracted node feature `{name}` ({kind}).")
+        self.update(2, f"Extracted {node:,} node features and {edge:,} edge features.")
+
+    def validate_corpus(self, root, fmt):
+        """Load the dataset in Context-Fabric and check each node type and feature (step 3)."""
+        from cfabric import Fabric
+
+        self.update(3, "Loading the dataset in Context-Fabric and compiling its cache.")
+        api = Fabric(locations=str(root), silent="deep").loadAll(silent="deep")
+        if not api:
+            raise ValueError("Context-Fabric could not compile the converted dataset.")
+        if len(list((root / ".cfr").rglob("*.cfr"))) != 1:
+            raise ValueError("Expected one compiled Context-Fabric cache.")
+        otype = api.F.otype
+        slot = getattr(otype, "slotType", None)
+        for kind in otype.all:
+            role = "slot type" if kind == slot else "node type"
+            self.update(3, f"Checked {role} `{kind}`: {len(otype.s(kind)):,} nodes.")
+        sections = list(getattr(api.T, "sectionTypes", None) or [])
+        if sections:
+            self.update(3, "Sections: " + " › ".join(f"`{name}`" for name in sections) + ".")
+        for name in api.Fall():
+            if name == "otype":
+                continue
+            feature = api.Fs(name)
+            kind = (getattr(feature, "meta", None) or {}).get("valueType", "str")
+            count = sum(1 for _ in feature.items())
+            self.update(3, f"Checked node feature `{name}` ({kind}): {count:,} nodes with a value.")
+        for name in api.Eall():
+            if name == "oslots":
+                continue
+            count = sum(1 for _ in api.Es(name).items())
+            self.update(3, f"Checked edge feature `{name}`: {count:,} nodes with edges.")
+        self.check_features(root, fmt)
 
     def make_text(self, source, bundle):
         from tf.fabric import Fabric
@@ -134,6 +216,10 @@ class Job:
             ]
         else:
             args = [env["CORPORA_CLI_BIN"], "convert", str(source), "-f", fmt, "-o", str(bundle)]
+            if fmt == "pdf":
+                # Core's 200-page default bounds shared services. A local conversion
+                # is the user's own machine, so lift it as EPUB lifts --max-slots.
+                args += ["--", "--max-pages", str(sys.maxsize)]
         if fmt != "epub":
             self.update(2, f"Running the Core {fmt.upper()} converter.")
         tail = ""
@@ -181,19 +267,11 @@ class Job:
                 )
             raise ValueError(tail or f"Core conversion exited with code {code}.")
 
-    def package(self, source, fmt, bundle):
-        from cfabric import Fabric
+    def finalize(self, source, fmt, bundle, root):
+        """Pack the validated dataset and verify the packed archive (step 4)."""
         from corpus_validate import validate_local_archive
 
-        roots = list(bundle.rglob("otype.tf"))
-        if len(roots) != 1:
-            raise ValueError("Expected one converted Text-Fabric dataset.")
-        root = roots[0].parent
-        if not Fabric(locations=str(root), silent="deep").loadAll(silent="deep"):
-            raise ValueError("Context-Fabric could not compile the converted dataset.")
         caches = list((root / ".cfr").rglob("*.cfr"))
-        if len(caches) != 1:
-            raise ValueError("Expected one compiled Context-Fabric cache.")
         files = [
             (path, "corpora/" + path.relative_to(root).as_posix())
             for path in [*root.glob("*.tf"), *caches]
@@ -216,12 +294,12 @@ class Job:
         with source.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         archive = Path("finished.corpus")
-        self.update(3, f"Packing {len(files):,} files into the archive.")
+        self.update(4, f"Packing {len(files):,} files into the archive.")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
             for count, (path, member) in enumerate(files, 1):
                 out.write(path, member)
                 if count % max(1, len(files) // 10) == 0 or count == len(files):
-                    self.update(3, f"Packed {count:,} of {len(files):,} files.")
+                    self.update(4, f"Packed {count:,} of {len(files):,} files.")
             out.writestr(
                 "manifest.yml",
                 json.dumps(
@@ -235,7 +313,8 @@ class Job:
                 ),
             )
             out.writestr("toc.yml", json.dumps({"documents": [{"name": source.stem}]}))
-        self.update(3, "Reopening the finished archive in Text-Fabric and Context-Fabric.")
+        self.update(4, "Writing the manifest and table of contents.")
+        self.update(4, "Reopening the finished archive in Text-Fabric and Context-Fabric.")
         verdict = validate_local_archive(archive)
         checks = verdict.get("checks", {})
         required = (
@@ -253,24 +332,18 @@ class Job:
             )
         for key in required:
             self.emit(type="diagnostic", severity="info", code="validation_check", message=key)
-        self.update(
-            3, "Both loaders opened the archive. The shipped cache matches a fresh compilation."
-        )
-        self.check_features(archive, fmt)
+            self.update(4, f"Verified: {CHECK_NAMES[key]}.")
+        self.update(4, "The archive is verified and ready.")
 
-    def check_features(self, archive, fmt):
+    def check_features(self, root, fmt):
+        """Check the Context-Fabric schema of the converted dataset (step 3)."""
         self.fix = (
             "Check the reported feature and regenerate the dataset with the source converter."
         )
-        self.update(3, "Reading the finished archive’s features for schema validation.")
         dataset = Path("archive-features").absolute()
         dataset.mkdir()
-        with zipfile.ZipFile(archive) as packed:
-            for info in packed.infolist():
-                member = Path(info.filename)
-                if member.parent == Path("corpora") and member.suffix == ".tf":
-                    with packed.open(info) as reader, (dataset / member.name).open("xb") as writer:
-                        shutil.copyfileobj(reader, writer)
+        for path in sorted(root.glob("*.tf")):
+            shutil.copyfile(path, dataset / path.name)
         report = Path("feature-report").absolute()
         cli = os.environ["CORPORA_CLI_BIN"]
         if fmt == "tei":

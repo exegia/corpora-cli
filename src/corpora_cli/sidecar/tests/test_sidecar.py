@@ -710,6 +710,25 @@ def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
     assert (out / "sources/original.epub").read_bytes() == source.read_bytes()
 
 
+@pytest.mark.parametrize(
+    ("fmt", "expected"), [("pdf", ["--", "--max-pages", str(sys.maxsize)]), ("tei", [])]
+)
+def test_local_archive_lifts_the_pdf_page_limit(tmp_path, monkeypatch, fmt, expected):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    record = tmp_path / "argv.json"
+    cli = _script(
+        tmp_path / "corpora",
+        f"import json, sys\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
+    )
+    monkeypatch.setenv("CORPORA_CLI_BIN", str(cli))
+    source, bundle = tmp_path / f"book.{fmt}", tmp_path / "bundle"
+    Job().convert_source(source, fmt, bundle)
+    argv = json.loads(record.read_text())
+    assert argv[:6] == ["convert", str(source), "-f", fmt, "-o", str(bundle)]
+    assert argv[6:] == expected
+
+
 def test_local_archive_jobs_share_one_service(tmp_path, monkeypatch):
     # A protocol worker double checks publication and service reuse independently of Core.
     worker = _script(
@@ -736,3 +755,83 @@ print(json.dumps({"type":"worker_result","outcome":"succeeded"}))
         assert terminal["outputs"] == [{"kind": "corpus", "path": str(output)}]
         assert output.read_bytes() == b"validated fixture"
     service.finish()
+
+
+def test_corpus_queries_reuse_one_reader_and_answer_in_order(tmp_path, monkeypatch):
+    # A reader double counts how often it starts and echoes each query back.
+    starts = tmp_path / "starts"
+    reader = _script(
+        tmp_path / "core-python",
+        f"""import json, sys
+with open({str(starts)!r}, "a") as log:
+    log.write("start\\n")
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["query"]["op"] == "node":
+        error = {{"code": "invalid_query", "message": "No such node."}}
+        print(json.dumps({{"error": error}}), flush=True)
+    else:
+        print(json.dumps({{"result": {{"echo": request}}}}), flush=True)
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(reader))
+    sidecar = SidecarProcess(tmp_path, None)
+    assert "corpus_query" in sidecar.ready["capabilities"]
+    archive = str(tmp_path / "book.corpus")
+
+    sidecar.send(
+        {
+            "protocol": 1,
+            "type": "query",
+            "request_id": "q-1",
+            "corpus": {"path": archive},
+            "query": {"op": "overview"},
+        }
+    )
+    sidecar.send(
+        {
+            "protocol": 1,
+            "type": "query",
+            "request_id": "q-2",
+            "corpus": {"path": archive},
+            "query": {"op": "node", "node": 0},
+        }
+    )
+    first, second = sidecar.receive(), sidecar.receive()
+
+    assert first == {
+        "protocol": 1,
+        "type": "query_result",
+        "request_id": "q-1",
+        "result": {"echo": {"corpus": archive, "query": {"op": "overview"}}},
+    }
+    assert second == {
+        "protocol": 1,
+        "type": "error",
+        "request_id": "q-2",
+        "code": "invalid_query",
+        "message": "No such node.",
+    }
+    sidecar.finish()
+    assert starts.read_text() == "start\n"
+
+
+@pytest.mark.parametrize(
+    ("corpus", "query", "code"),
+    [
+        ({"path": "relative.corpus"}, {"op": "overview"}, "invalid_input"),
+        ({"path": "/books/book.epub"}, {"op": "overview"}, "invalid_input"),
+        ({"path": "/books/book.corpus"}, {"op": "delete"}, "invalid_query"),
+    ],
+)
+def test_corpus_queries_reject_bad_requests(tmp_path, monkeypatch, corpus, query, code):
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(_script(tmp_path / "core-python", "")))
+    sidecar = SidecarProcess(tmp_path, None)
+
+    sidecar.send(
+        {"protocol": 1, "type": "query", "request_id": "q-1", "corpus": corpus, "query": query}
+    )
+
+    error = sidecar.receive()
+    assert (error["type"], error["request_id"], error["code"]) == ("error", "q-1", code)
+    sidecar.finish()
