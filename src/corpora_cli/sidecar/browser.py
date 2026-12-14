@@ -44,7 +44,8 @@ class CorpusBrowser:
         path = corpus["path"]
         if not isinstance(path, str) or not os.path.isabs(path) or not path.endswith(".corpus"):
             raise JobError("invalid_input", "corpus must be an absolute .corpus path.")
-        if not isinstance(query, dict) or query.get("op") not in OPERATIONS:
+        op = query.get("op") if isinstance(query, dict) else None
+        if not isinstance(op, str) or op not in OPERATIONS:
             raise JobError(
                 "invalid_query", "query.op must be one of: " + ", ".join(sorted(OPERATIONS)) + "."
             )
