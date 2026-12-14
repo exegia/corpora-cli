@@ -40,6 +40,12 @@ exclude = [
     "src/corpora_cli/**/tests",
 ]
 
+# crates/corpora-core is a submodule of the private corpora-core repository.
+# Hatchling would otherwise pack an initialised submodule into the source
+# distribution; its source must never ship from this public repository.
+[tool.hatch.build.targets.sdist]
+exclude = ["/crates"]
+
 [dependency-groups]
 dev = [
     "fonttools>=4.63.0",
@@ -50,13 +56,15 @@ dev = [
 [tool.pytest.ini_options]
 # Tests live beside the code they cover, in each package's `tests` directory.
 testpaths = ["src/corpora_cli"]
-# `target` is the Ratatui crate's Cargo build tree.
-norecursedirs = [".*", "target"]
+# `target` is the Ratatui crate's Cargo build tree; `crates` holds the
+# corpora-core submodule, whose tests belong to that repository.
+norecursedirs = [".*", "target", "crates"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
 src = ["src"]
+extend-exclude = ["crates"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B"]

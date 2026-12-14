@@ -132,7 +132,7 @@ state `brew install` serves.
 
 | File            | Trigger                              | Does                                                |
 | --------------- | ------------------------------------ | --------------------------------------------------- |
-| `pr.yml`        | PR opened / ready / pushed           | `guard`, `check`, `review`                          |
+| `pr.yml`        | PR opened / ready / pushed           | `guard`, `check` (fakes first, then the Core pin), `review` |
 | `promote.yml`   | 22:00 UTC daily / manual             | bootstrap lanes, open `dev` → `next` PR, auto-merge |
 | `next.yml`      | push to `next`                       | cut/refresh `release/v*`                            |
 | `pr-merged.yml` | push to `release/v*`                 | upsert the draft release PR into `main`             |
@@ -140,6 +140,11 @@ state `brew install` serves.
 | `matrix.yml`    | push to `next` / `release/v*`, weekly | current + previous macOS coverage                  |
 | `bump.yml`      | `repository_dispatch` / manual       | bump `Formula/cli.rb` to a corpora-cli release tag |
 | `automerge.yml` | Dependabot PR                        | enables auto-merge                                  |
+
+`check` and the matrix run `make ci` while `crates/corpora-core` is still empty,
+then fetch the pinned commit of the private Core repository through
+`.github/actions/core-submodule`. Fork and Dependabot PRs receive no secrets; the
+action skips the fetch for them and the job still passes.
 
 Every step in the first five is a `make` target, so anything CI does can be
 reproduced locally.
@@ -229,7 +234,7 @@ not fire on a cron until this file has shipped to `main`.
 
 | Name                                               | Where            | Used by                     |
 | -------------------------------------------------- | ---------------- | --------------------------- |
-| `AUTOMATION_APP_ID` / `AUTOMATION_APP_PRIVATE_KEY` | **organisation** | opening PRs, branches, tags, formula bumps |
+| `AUTOMATION_APP_ID` / `AUTOMATION_APP_PRIVATE_KEY` | **organisation** | opening PRs, branches, tags, formula bumps; reading the Core submodule |
 | `CLAUDE_CODE_OAUTH_TOKEN`                          | **organisation** | the AI review (optional)    |
 
 All three are **organisation** secrets on `exegia`, inherited by this repo —
@@ -237,6 +242,11 @@ All three are **organisation** secrets on `exegia`, inherited by this repo —
 not evidence they are missing; use `gh api orgs/exegia/actions/secrets`. The
 backing App is `corpora-ui-automation` (Integration `4425676`), installed
 org-wide with `contents: write` + `pull_requests: write`.
+
+The Core submodule is read with a token minted per job by
+`actions/create-github-app-token`, narrowed to `owner: exegia`,
+`repositories: corpora-core`, `permission-contents: read`. For that the App must be
+installed on `corpora-core` and hold at least **Contents: read** there.
 
 Without `CLAUDE_CODE_OAUTH_TOKEN` the review job skips with a note in the job
 summary rather than failing. The automation App is **not** optional:
