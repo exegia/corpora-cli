@@ -78,7 +78,7 @@ def _stop_command(process: subprocess.Popen[bytes], *, interrupted: bool = False
     if process.stdout is not None:
         process.stdout.close()
     try:
-        process.wait(timeout=0.5 if interrupted else 5)
+        process.wait(timeout=0.25)
         return
     except subprocess.TimeoutExpired:
         pass
@@ -88,7 +88,7 @@ def _stop_command(process: subprocess.Popen[bytes], *, interrupted: bool = False
         except ProcessLookupError:
             pass
         try:
-            process.wait(timeout=2)
+            process.wait(timeout=0.25)
             return
         except subprocess.TimeoutExpired:
             continue

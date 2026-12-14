@@ -1,0 +1,71 @@
+# Attach the runtime bundle to a published release.
+#
+# Desktop clients (corpora-nsh, gpui-corpora) pin one CLI version and download
+# its bundle: the CLI and sidecar, Core's tools built from the pinned
+# crates/corpora-core, and an embedded CPython. Core's Python ships as bytecode
+# only. See scripts/build-runtime.sh.
+#
+# Runs again by hand for a tag whose bundle is missing (workflow_dispatch).
+name: Release runtime
+
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the bundle for (for example v4.1.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-runtime-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    name: bundle (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-aarch64
+            runner: macos-14
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Fetch the pinned corpora-core
+        id: core
+        uses: ./.github/actions/core-submodule
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Require corpora-core
+        if: ${{ steps.core.outputs.fetched != 'true' }}
+        run: |
+          echo "::error::The bundle needs crates/corpora-core; the automation App could not fetch it."
+          exit 1
+
+      - name: Install uv
+        run: brew install uv
+
+      - name: Build and smoke-test the bundle
+        run: scripts/build-runtime.sh "$RUNNER_TEMP/runtime"
+
+      - name: Attach the bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" --clobber \
+            "$RUNNER_TEMP/runtime/corpora-runtime-${{ matrix.name }}.tar.gz" \
+            "$RUNNER_TEMP/runtime/corpora-runtime-${{ matrix.name }}.tar.gz.sha256"

@@ -7,7 +7,7 @@ FORMULA  := $(TAP)/cli
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs
+.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs core core-status runtime
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -56,6 +56,26 @@ tui: ## Run the Ratatui terminal app from this checkout
 
 tui-test: ## Test the Ratatui terminal app
 	cargo test --locked --manifest-path $(TUI_APP)/Cargo.toml
+
+# ── corpora-core ──────────────────────────────────────────────────────────────
+# crates/corpora-core is a submodule of the private exegia/corpora-core, pinned
+# to a commit of its `main`. Nothing in `make ci` needs it: people without
+# access to that repository build and test on the fakes.
+CORE_DIR := crates/corpora-core
+
+core: ## Fetch the pinned corpora-core submodule (needs read access to the private repository)
+	git submodule update --init $(CORE_DIR)
+
+core-status: ## Show the pinned corpora-core commit and whether it is checked out
+	@pin="$$(git rev-parse HEAD:$(CORE_DIR))"; \
+	if [ -e $(CORE_DIR)/.git ]; then \
+	  have="$$(git -C $(CORE_DIR) rev-parse HEAD)"; \
+	  if [ "$$have" = "$$pin" ]; then echo "corpora-core $$pin (checked out)"; \
+	  else echo "corpora-core pinned $$pin, checked out $$have"; fi; \
+	else echo "corpora-core $$pin (not fetched; run: make core)"; fi
+
+runtime: ## Build and smoke-test the runtime bundle for this host into target/runtime (needs `make core`)
+	scripts/build-runtime.sh
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they

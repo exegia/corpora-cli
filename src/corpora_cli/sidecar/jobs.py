@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS, EpubRuntime, discover_epub_runtime
+from corpora_cli.tools import bundled_tool
+from corpora_cli.validation.core import discover_core_python
 
 from .framing import MAX_FRAME_BYTES, PROTOCOL, _encode
 from .models import Job, JobError
@@ -42,7 +44,9 @@ class EpubJobManager:
 
     @property
     def capabilities(self) -> list[str]:
-        return ["epub_to_tf"] if self.runtime is not None else []
+        return (["epub_to_tf"] if self.runtime is not None else []) + (
+            ["source_to_corpus"] if discover_core_python() else []
+        )
 
     def active_count(self) -> int:
         with self._lock:
@@ -55,15 +59,21 @@ class EpubJobManager:
         output_value: object,
         repair: bool,
         max_slots: int = DEFAULT_MAX_SLOTS,
+        *,
+        archive: bool = False,
     ) -> dict[str, Any]:
-        if self.runtime is None:
+        if not archive and self.runtime is None:
             raise JobError("runtime_unavailable", "The EPUB conversion tools are not installed.")
         if self.active_count() >= MAX_ACTIVE_JOBS:
             raise JobError(
                 "too_many_jobs", "The maximum number of active EPUB jobs has been reached."
             )
 
-        source = _resolve_input(source_value)
+        source = _resolve_input(source_value, bounded=not archive)
+        if archive and (
+            not isinstance(output_value, str) or Path(output_value).suffix != ".corpus"
+        ):
+            raise JobError("invalid_output", "Choose a new .corpus file.")
         output, parent_fd = _resolve_output(output_value, source)
         lock_fd = -1
         stage_path: Path | None = None
@@ -84,29 +94,53 @@ class EpubJobManager:
                 dir_fd=parent_fd,
             )
             stage_info = os.fstat(stage_fd)
-            _snapshot_source(source, stage_fd)
-            bundle_path = stage_path / "bundle"
-            command = [
-                sys.executable,
-                "-m",
-                "corpora_cli.conversion.worker",
-                "--source",
-                str(stage_path / "source.epub"),
-                "--output",
-                str(bundle_path),
-                "--checker",
-                str(self.runtime.checker),
-                "--converter",
-                str(self.runtime.converter),
-                "--max-slots",
-                str(max_slots),
-            ]
-            if repair:
-                command.append("--repair")
+            if archive:
+                python = discover_core_python()
+                if python is None:
+                    raise JobError(
+                        "runtime_unavailable",
+                        "Install the Core validator or configure CORPORA_CORE_PYTHON.",
+                    )
+                command = [
+                    str(python),
+                    "-I",
+                    str(Path(__file__).with_name("archive_worker.py")),
+                    str(source),
+                ]
+            else:
+                assert self.runtime is not None
+                _snapshot_source(source, stage_fd)
+                bundle_path = stage_path / "bundle"
+                command = [
+                    sys.executable,
+                    "-m",
+                    "corpora_cli.conversion.worker",
+                    "--source",
+                    str(stage_path / "source.epub"),
+                    "--output",
+                    str(bundle_path),
+                    "--checker",
+                    str(self.runtime.checker),
+                    "--converter",
+                    str(self.runtime.converter),
+                    "--max-slots",
+                    str(max_slots),
+                ]
+                if repair:
+                    command.append("--repair")
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
             environment.pop("PYTHONHOME", None)
             environment.pop("CORPORA_USER_TOKEN", None)
+            if archive:
+                environment["CORPORA_CLI_PYTHON"] = sys.executable
+                environment.setdefault(
+                    "CORPORA_CLI_BIN",
+                    str(bundled_tool("corpora") or Path(sys.executable).with_name("corpora")),
+                )
+                if self.runtime is not None:
+                    environment["CORPORA_EPUB_CHECK_BIN"] = str(self.runtime.checker)
+                    environment["CORPORA_EPUB_TO_TF_BIN"] = str(self.runtime.converter)
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -114,6 +148,7 @@ class EpubJobManager:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
                 env=environment,
+                cwd=stage_path if archive else None,
             )
             job = Job(
                 job_id=job_id,
@@ -126,6 +161,7 @@ class EpubJobManager:
                 parent_fd=parent_fd,
                 lock_fd=lock_fd,
                 process=process,
+                archive=archive,
             )
             with self._lock:
                 self.jobs[job_id] = job
@@ -174,9 +210,13 @@ class EpubJobManager:
 
     @staticmethod
     def _escalate_cancellation(job: Job) -> None:
-        """Bound cancellation when native converter code ignores SIGINT."""
+        """Bound cancellation when native converter code ignores SIGINT.
+
+        Desktop clients give the sidecar about five seconds to drain on quit, so each
+        wait stays short: the worker reaps its own child first (0.25 s twice).
+        """
         try:
-            job.process.wait(timeout=5)
+            job.process.wait(timeout=1)
             return
         except subprocess.TimeoutExpired:
             pass
@@ -188,7 +228,7 @@ class EpubJobManager:
             except ProcessLookupError:
                 pass
         try:
-            job.process.wait(timeout=2)
+            job.process.wait(timeout=0.5)
             return
         except subprocess.TimeoutExpired:
             pass
@@ -328,7 +368,12 @@ class EpubJobManager:
                             "type": "finished",
                             "job_id": job.job_id,
                             "outcome": "succeeded",
-                            "outputs": [{"kind": "tf_bundle", "path": str(job.output)}],
+                            "outputs": [
+                                {
+                                    "kind": "corpus" if job.archive else "tf_bundle",
+                                    "path": str(job.output),
+                                }
+                            ],
                         }
                 else:
                     failure = monitor_error
