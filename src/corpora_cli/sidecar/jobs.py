@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS, EpubRuntime, discover_epub_runtime
+from corpora_cli.tools import bundled_tool
 from corpora_cli.validation.core import discover_core_python
 
 from .framing import MAX_FRAME_BYTES, PROTOCOL, _encode
@@ -134,7 +135,8 @@ class EpubJobManager:
             if archive:
                 environment["CORPORA_CLI_PYTHON"] = sys.executable
                 environment.setdefault(
-                    "CORPORA_CLI_BIN", str(Path(sys.executable).with_name("corpora"))
+                    "CORPORA_CLI_BIN",
+                    str(bundled_tool("corpora") or Path(sys.executable).with_name("corpora")),
                 )
                 if self.runtime is not None:
                     environment["CORPORA_EPUB_CHECK_BIN"] = str(self.runtime.checker)
@@ -208,9 +210,13 @@ class EpubJobManager:
 
     @staticmethod
     def _escalate_cancellation(job: Job) -> None:
-        """Bound cancellation when native converter code ignores SIGINT."""
+        """Bound cancellation when native converter code ignores SIGINT.
+
+        Desktop clients give the sidecar about five seconds to drain on quit, so each
+        wait stays short: the worker reaps its own child first (0.25 s twice).
+        """
         try:
-            job.process.wait(timeout=5)
+            job.process.wait(timeout=1)
             return
         except subprocess.TimeoutExpired:
             pass
@@ -222,7 +228,7 @@ class EpubJobManager:
             except ProcessLookupError:
                 pass
         try:
-            job.process.wait(timeout=2)
+            job.process.wait(timeout=0.5)
             return
         except subprocess.TimeoutExpired:
             pass

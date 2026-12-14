@@ -7,7 +7,7 @@ FORMULA  := $(TAP)/cli
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs core core-status
+.PHONY: help tap style audit install test pytest install-script ci tui tui-test docs core core-status runtime
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -73,6 +73,9 @@ core-status: ## Show the pinned corpora-core commit and whether it is checked ou
 	  if [ "$$have" = "$$pin" ]; then echo "corpora-core $$pin (checked out)"; \
 	  else echo "corpora-core pinned $$pin, checked out $$have"; fi; \
 	else echo "corpora-core $$pin (not fetched; run: make core)"; fi
+
+runtime: ## Build and smoke-test the runtime bundle for this host into target/runtime (needs `make core`)
+	scripts/build-runtime.sh
 
 # ── Docs ──────────────────────────────────────────────────────────────────────
 # The README's terminal shots are generated, never hand-captured, so they
