@@ -87,6 +87,7 @@ from corpora_cli.conversion.runner import run_converter
 from corpora_cli.conversion.runtime import (
     DEFAULT_MAX_SLOTS,
     discover_pdf_runtime,
+    discover_segmenter,
     discover_tei_converter,
 )
 from corpora_cli.references import app as references_app
@@ -459,19 +460,30 @@ def convert(
         argv: list[str | Path] = [converter, source.absolute(), "--output", target]
         if max_slots is not None:
             argv += ["--max-slots", str(max_slots)]
+        # Core refuses TEI that has no words unless it is given the segmenter.
+        if "--segmenter" not in passthrough and (segmenter := discover_segmenter()):
+            argv += ["--segmenter", segmenter]
         _run_core_converter([*argv, *passthrough], target, "TEI")
         return
 
     if max_slots is not None:
         raise ui.fail("--max-slots applies to EPUB and TEI sources only.")
-    runtime = discover_pdf_runtime(extractor_supplied="--extractor" in passthrough)
+    runtime = discover_pdf_runtime(
+        extractor_supplied="--extractor" in passthrough,
+        segmenter_supplied="--segmenter" in passthrough,
+    )
     if runtime is None:
-        ui.error("The PDF conversion tools (pdf-to-tf, corpora-pdf-extract) are not installed.")
+        ui.error(
+            "The PDF conversion tools (pdf-to-tf, corpora-pdf-extract, corpora-segment) "
+            "are not installed."
+        )
         ui.note(_CORE_TOOLS_HINT)
         raise typer.Exit(2)
     argv = [runtime.converter, source.absolute(), "--output", target]
     if runtime.extractor is not None:
         argv += ["--extractor", runtime.extractor]
+    if runtime.segmenter is not None:
+        argv += ["--segmenter", runtime.segmenter]
     _run_core_converter([*argv, *passthrough], target, "PDF")
 
 

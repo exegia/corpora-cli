@@ -19,6 +19,10 @@ done
 if bare "$BUNDLE/bin/corpora-epub-check" >/dev/null 2>&1; then
     fail "corpora-epub-check accepted an empty invocation."
 fi
+[ -x "$BUNDLE/bin/corpora-segment" ] || fail "corpora-segment is missing."
+if bare "$BUNDLE/bin/corpora-segment" >/dev/null 2>&1; then
+    fail "corpora-segment accepted an empty invocation."
+fi
 ready="$(printf '' | bare "$BUNDLE/bin/corpora" sidecar --protocol 1 | head -n 1)"
 for capability in epub_to_tf source_to_corpus corpus_query; do
     case "$ready" in *"\"$capability\""*) ;; *) fail "sidecar lacks $capability: $ready" ;; esac
