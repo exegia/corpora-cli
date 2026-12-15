@@ -68,6 +68,9 @@ def core(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv(
         "CORPORA_PDF_EXTRACT_BIN", str(_script(bin_dir / "corpora-pdf-extract", "raise SystemExit"))
     )
+    monkeypatch.setenv(
+        "CORPORA_SEGMENT_BIN", str(_script(bin_dir / "corpora-segment", "raise SystemExit"))
+    )
     return log
 
 
@@ -80,6 +83,7 @@ def no_core(tmp_path, monkeypatch) -> None:
         "CORPORA_TEI_TO_TF_BIN",
         "CORPORA_PDF_TO_TF_BIN",
         "CORPORA_PDF_EXTRACT_BIN",
+        "CORPORA_SEGMENT_BIN",
     ):
         monkeypatch.setenv(name, MISSING)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -185,7 +189,29 @@ class TestTei:
         captured = capsys.readouterr()
         assert captured.out.strip() == str(output)
         assert '{"tool": "summary"}' in captured.err
+        segmenter = str(Path(os.environ["CORPORA_SEGMENT_BIN"]).resolve())
+        assert _calls(core) == [
+            ["tei-to-tf", str(source), "--output", str(output), "--segmenter", segmenter]
+        ]
+
+    def test_runs_without_a_segmenter_when_none_is_installed(self, tmp_path, core, monkeypatch):
+        monkeypatch.setenv("CORPORA_SEGMENT_BIN", MISSING)
+        source = tmp_path / "edition.xml"
+        source.write_text("<TEI/>")
+        output = tmp_path / "edition-tf"
+
+        assert main(["convert", str(source), "-o", str(output)]) == 0
+
         assert _calls(core) == [["tei-to-tf", str(source), "--output", str(output)]]
+
+    def test_a_caller_supplied_segmenter_is_not_overridden(self, tmp_path, core):
+        source = tmp_path / "edition.xml"
+        source.write_text("<TEI/>")
+        args = ["--", "--segmenter", "/opt/core/corpora-segment"]
+
+        assert main(["convert", str(source), "-o", str(tmp_path / "out"), *args]) == 0
+
+        assert _calls(core)[0][4:] == ["--segmenter", "/opt/core/corpora-segment"]
 
     def test_forwards_the_slot_limit_and_options_after_a_double_dash(self, tmp_path, core):
         source = tmp_path / "edition.tei"
@@ -195,9 +221,12 @@ class TestTei:
 
         assert main(["convert", str(source), "-o", str(output), *args]) == 0
 
+        segmenter = str(Path(os.environ["CORPORA_SEGMENT_BIN"]).resolve())
         assert _calls(core)[0][4:] == [
             "--max-slots",
             "5000000",
+            "--segmenter",
+            segmenter,
             "--choice",
             "edited",
             "--notes",
@@ -285,6 +314,8 @@ class TestPdf:
                 str(output),
                 "--extractor",
                 str(Path(extractor).resolve()),
+                "--segmenter",
+                str(Path(os.environ["CORPORA_SEGMENT_BIN"]).resolve()),
                 "--languages",
                 "eng",
             ]
@@ -298,7 +329,35 @@ class TestPdf:
 
         assert main(["convert", str(source), "-o", str(tmp_path / "out"), *args]) == 0
 
-        assert _calls(core)[0][4:] == ["--extractor", "/opt/core/corpora-pdf-extract"]
+        segmenter = str(Path(os.environ["CORPORA_SEGMENT_BIN"]).resolve())
+        assert _calls(core)[0][4:] == [
+            "--segmenter",
+            segmenter,
+            "--extractor",
+            "/opt/core/corpora-pdf-extract",
+        ]
+
+    def test_a_caller_supplied_pdf_segmenter_is_not_overridden(self, tmp_path, core, monkeypatch):
+        monkeypatch.setenv("CORPORA_SEGMENT_BIN", MISSING)
+        source = tmp_path / "scan.pdf"
+        source.write_bytes(b"%PDF-1.7")
+        args = ["--", "--segmenter", "/opt/core/corpora-segment"]
+
+        assert main(["convert", str(source), "-o", str(tmp_path / "out"), *args]) == 0
+
+        assert _calls(core)[0][6:] == ["--segmenter", "/opt/core/corpora-segment"]
+
+    def test_missing_segmenter_exits_2_with_install_guidance(
+        self, tmp_path, core, monkeypatch, capsys
+    ):
+        monkeypatch.setenv("CORPORA_SEGMENT_BIN", MISSING)
+        source = tmp_path / "scan.pdf"
+        source.write_bytes(b"%PDF-1.7")
+
+        assert main(["convert", str(source), "-o", str(tmp_path / "out")]) == 2
+
+        assert "corpora-segment" in capsys.readouterr().err
+        assert not core.exists()
 
     def test_a_gated_pdf_fails_and_keeps_the_converter_report(self, tmp_path, core, capsys):
         source = tmp_path / "scan.pdf"

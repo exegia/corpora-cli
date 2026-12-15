@@ -51,7 +51,11 @@ CARGO_TARGET_DIR="$ROOT/target/core-cargo" cargo build --quiet \
     --manifest-path "$CORE/Cargo.toml" --locked --release \
     -p corpora-convert --bin corpora-epub-check \
     -p corpora-pdf --bin corpora-pdf-extract
-for binary in corpora-epub-check corpora-pdf-extract; do
+# The segmenter sits behind a feature, so it gets its own build.
+CARGO_TARGET_DIR="$ROOT/target/core-cargo" cargo build --quiet \
+    --manifest-path "$CORE/Cargo.toml" --locked --release \
+    -p corpora-core --features segment --bin corpora-segment
+for binary in corpora-epub-check corpora-pdf-extract corpora-segment; do
     install -m 755 "$ROOT/target/core-cargo/release/$binary" "$STAGE/bin/$binary"
 done
 
