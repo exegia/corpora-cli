@@ -145,8 +145,8 @@ Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 | For | Tools | Variables |
 | --- | --- | --- |
 | EPUB | `corpora-epub-check`, `epub-to-tf` | `CORPORA_EPUB_CHECK_BIN`, `CORPORA_EPUB_TO_TF_BIN` |
-| TEI | `tei-to-tf` | `CORPORA_TEI_TO_TF_BIN` |
-| PDF | `pdf-to-tf`, `corpora-pdf-extract` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
+| TEI | `tei-to-tf`, `corpora-segment` (only for TEI without `w` elements) | `CORPORA_TEI_TO_TF_BIN`, `CORPORA_SEGMENT_BIN` |
+| PDF | `pdf-to-tf`, `corpora-pdf-extract`, `corpora-segment` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN`, `CORPORA_SEGMENT_BIN` |
 | `validate`, `show` | `corpora-validate` | `CORPORA_VALIDATE_BIN`, `CORPORA_CORE_PYTHON` |
 
 If a tool is missing, the command says which and exits with code 2.
