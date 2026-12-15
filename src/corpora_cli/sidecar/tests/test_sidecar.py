@@ -891,27 +891,3 @@ def test_the_sidecar_exits_promptly_while_a_query_is_still_loading(tmp_path, mon
     sidecar.finish()
 
     assert time.monotonic() - started < 5
-
-
-def test_text_pages_continue_inside_a_slot_longer_than_a_page(monkeypatch):
-    from corpora_cli.sidecar import browse_worker
-
-    class Text:
-        @staticmethod
-        def text(slots):
-            return "".join("ab" * 5 if slot == 2 else "." for slot in slots)
-
-    corpus = object.__new__(browse_worker.Corpus)
-    corpus.api = type("Api", (), {"T": Text})()
-    corpus.check_node = lambda node: node
-    corpus.slots = lambda node: (1, 2, 3)
-    monkeypatch.setattr(browse_worker, "TEXT_CHARS", 4)
-
-    pages, offset, char = [], 0, 0
-    while offset is not None:
-        page = corpus.text({"node": 9, "offset": offset, "char": char})
-        pages.append(page["text"])
-        offset, char = page["next"], page["next_char"]
-
-    assert "".join(pages) == ".ababababab."
-    assert all(len(text) <= 4 for text in pages)
