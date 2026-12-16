@@ -1,4 +1,8 @@
-"""Corpus queries: one persistent Core-Python worker keeps the last opened archive loaded."""
+"""Corpus queries: one persistent Core reader keeps the last opened archive loaded.
+
+The reader is Core's `python -m corpus_validate.browse CACHE_DIR`, run with Core's
+Python. This module only checks requests, keeps them in order and frames answers.
+"""
 
 from __future__ import annotations
 
@@ -134,7 +138,7 @@ class CorpusBrowser:
             environment.pop(key, None)
         cache = Path(tempfile.gettempdir()) / "corpus-browser"
         return subprocess.Popen(
-            [str(python), "-I", str(Path(__file__).with_name("browse_worker.py")), str(cache)],
+            [str(python), "-I", "-m", "corpus_validate.browse", str(cache)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
