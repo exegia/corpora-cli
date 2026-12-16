@@ -1020,34 +1020,68 @@ mod tests {
             .join("\n")
     }
 
+    /// The row of the given node type whose label contains `text`.
+    #[cfg(target_os = "macos")]
+    fn row_with(browser: &Browser, kind: &str, text: &str) -> u64 {
+        browser
+            .rows
+            .iter()
+            .find_map(|r| match r.item.node {
+                Node::Export(id)
+                    if r.item.label.starts_with(kind) && r.item.label.contains(text) =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {kind} row contains {text:?}"))
+    }
+
+    /// Native windows from parallel tests compete for focus, which can swallow
+    /// a synthetic drag, so the WebKit tests run one at a time.
+    #[cfg(target_os = "macos")]
+    static WEBKIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Open the synthetic EPUB bundle built from `tests/make_test_epub.py`,
+    /// expand chapter one and its first two paragraphs, and return the two
+    /// sentences that the WebKit gestures in `preview.rs` select.
+    #[cfg(target_os = "macos")]
+    fn open_gesture_sentences(gesture: &'static str) -> (Browser, u64, u64) {
+        let mut browser = Browser::new(std::env::var("CORPORA_TEST_EPUB_BUNDLE").unwrap());
+        settle(&mut browser);
+        let Node::Export(chapter) = browser.rows[0].item.node else {
+            panic!("expected the EPUB page view");
+        };
+        select_node(&mut browser, chapter);
+        for text in ["copper lantern", "salt road"] {
+            let paragraph = row_with(&browser, "paragraph", text);
+            select_node(&mut browser, paragraph);
+        }
+        let first = row_with(&browser, "sentence", "harbour bell");
+        let second = row_with(&browser, "sentence", "salt road");
+        browser.test_gesture = gesture;
+        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+        (browser, first, second)
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "opens native WebKit and requires CORPORA_TEST_EPUB_BUNDLE"]
-    fn webkit_selects_text_in_evangelicon_chapter_one() {
-        let mut browser = Browser::new(std::env::var("CORPORA_TEST_EPUB_BUNDLE").unwrap());
-        settle(&mut browser);
-        for id in [252118, 252236, 252258, 252261] {
-            select_node(&mut browser, id);
-        }
-        browser.test_gesture = "select";
-        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
-        for expected in [vec![252259], vec![252259, 252262]] {
+    fn webkit_selects_text_within_and_across_paragraphs() {
+        let _one_window = WEBKIT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut browser, first, second) = open_gesture_sentences("select");
+        for expected in [vec![first], vec![first, second]] {
             assert_webkit_highlights(&mut browser, expected);
         }
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "drags across two paragraphs in native WebKit using a real EPUB bundle"]
+    #[ignore = "drags across two paragraphs in native WebKit and requires CORPORA_TEST_EPUB_BUNDLE"]
     fn webkit_mouse_drag_across_paragraphs() {
-        let mut browser = Browser::new(std::env::var("CORPORA_TEST_EPUB_BUNDLE").unwrap());
-        settle(&mut browser);
-        for id in [252118, 252236, 252258, 252261] {
-            select_node(&mut browser, id);
-        }
-        browser.test_gesture = "drag";
-        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
-        assert_webkit_highlights(&mut browser, vec![252259, 252262]);
+        let _one_window = WEBKIT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut browser, first, second) = open_gesture_sentences("drag");
+        assert_webkit_highlights(&mut browser, vec![first, second]);
     }
 
     #[cfg(target_os = "macos")]
