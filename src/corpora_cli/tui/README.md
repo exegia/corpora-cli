@@ -27,7 +27,7 @@ been removed from this repository; they are kept as the record of that choice.
 
 Median of seven warm launches per renderer on an Apple M4 Max running macOS
 27.3. Both used the Python launcher, the same 128×40 pseudoterminal, the same
-converted *The Very First Bible* bundle, and the same isolated history record.
+converted EPUB bundle, and the same isolated history record.
 The harness varied the run order. Dependency installation and compilation
 preceded the timed runs.
 
@@ -56,10 +56,25 @@ uv run --no-project --with pyte python benchmarks/tui_response.py \
   /absolute/path/to/corpora /path/to/workspace --bundle /path/to/book-tf --runs 7
 ```
 
-Run `make tui-test` for the crate's tests. The browser's live Core checks run
-with the checkout CLI on PATH, the Core environment configured, and
-`CORPORA_TEST_EPUB_BUNDLE` set to a `corpora-epub-to-tf/3` bundle directory:
+Run `make tui-test` for the crate's tests. The ignored tests read a real
+`corpora-epub-to-tf/3` bundle named by `CORPORA_TEST_EPUB_BUNDLE`. Build it from
+the synthetic EPUB in `tests/make_test_epub.py` (three short chapters of invented
+text with a nav TOC); the WebKit gestures in `src/preview.rs` select phrases from
+its first chapter, and the tests find their nodes from the page rows. Converting
+needs Core's EPUB checker, `epub-to-tf` and segmenter, and the tests need the
+checkout CLI on PATH and `CORPORA_CORE_PYTHON` set to Core's corpus-validate
+interpreter:
 
 ```sh
-cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml -- --ignored
+export CORPORA_CORE_PYTHON=/path/to/corpus-validate/.venv/bin/python
+python src/corpora_cli/tui/tests/make_test_epub.py /tmp/synthetic.epub
+CORPORA_EPUB_CHECK_BIN=/path/to/corpora-epub-check \
+CORPORA_EPUB_TO_TF_BIN=/path/to/epub-to-tf \
+CORPORA_SEGMENT_BIN=/path/to/corpora-segment \
+  uv run corpora convert /tmp/synthetic.epub -o /tmp/synthetic-bundle
+CORPORA_TEST_EPUB_BUNDLE=/tmp/synthetic-bundle PATH="$PWD/.venv/bin:$PATH" \
+  cargo test --locked --manifest-path src/corpora_cli/tui/Cargo.toml -- --ignored
 ```
+
+The two `webkit_*` tests run only on macOS. They open native WebKit windows in a
+logged-in desktop session, one at a time, and cannot run headless.
