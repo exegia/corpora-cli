@@ -14,7 +14,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS, EpubRuntime, discover_epub_runtime
+from corpora_cli.conversion.runtime import (
+    DEFAULT_MAX_SLOTS,
+    EpubRuntime,
+    discover_epub_runtime,
+    discover_segmenter,
+)
 from corpora_cli.tools import bundled_tool
 from corpora_cli.validation.core import discover_core_python
 
@@ -63,7 +68,11 @@ class EpubJobManager:
         archive: bool = False,
     ) -> dict[str, Any]:
         if not archive and self.runtime is None:
-            raise JobError("runtime_unavailable", "The EPUB conversion tools are not installed.")
+            raise JobError(
+                "runtime_unavailable",
+                "The EPUB conversion tools (corpora-epub-check, epub-to-tf, corpora-segment) "
+                "are not installed.",
+            )
         if self.active_count() >= MAX_ACTIVE_JOBS:
             raise JobError(
                 "too_many_jobs", "The maximum number of active EPUB jobs has been reached."
@@ -123,6 +132,8 @@ class EpubJobManager:
                     str(self.runtime.checker),
                     "--converter",
                     str(self.runtime.converter),
+                    "--segmenter",
+                    str(self.runtime.segmenter),
                     "--max-slots",
                     str(max_slots),
                 ]
@@ -138,6 +149,10 @@ class EpubJobManager:
                     "CORPORA_CLI_BIN",
                     str(bundled_tool("corpora") or Path(sys.executable).with_name("corpora")),
                 )
+                # Core's to_tei and the EPUB worker both segment the TEI.
+                segmenter = discover_segmenter()
+                if segmenter is not None:
+                    environment["CORPORA_SEGMENT"] = str(segmenter)
                 if self.runtime is not None:
                     environment["CORPORA_EPUB_CHECK_BIN"] = str(self.runtime.checker)
                     environment["CORPORA_EPUB_TO_TF_BIN"] = str(self.runtime.converter)

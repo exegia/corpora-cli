@@ -12,14 +12,14 @@ from corpora_cli.conversion.handoff import HandoffError, bundle_zip
 
 def test_full_reproducible_bundle(tmp_path):
     output = tmp_path / "output"
-    for name in ("sources", "tf", "nested/empty"):
+    for name in ("sources", "tei-to-tf/tf", "nested/empty"):
         (output / name).mkdir(parents=True)
     source = b"original EPUB bytes"
     digest = hashlib.sha256(source).hexdigest()
     (output / "sources/original.epub").write_bytes(source)
-    (output / "tf/otype.tf").write_bytes(b"@node")
+    (output / "tei-to-tf/tf/otype.tf").write_bytes(b"@node")
     (output / "manifest.json").write_text(
-        json.dumps({"format": "corpora-epub-to-tf/2", "source": {"sha256": digest}})
+        json.dumps({"format": "corpora-epub-to-tf/3", "source": {"sha256": digest}})
     )
     (output / "nested/report").write_bytes(b"converter report")
     first, retry = tmp_path / "first.zip", tmp_path / "retry.zip"

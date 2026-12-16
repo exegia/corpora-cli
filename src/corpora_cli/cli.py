@@ -382,7 +382,7 @@ def convert(
         typer.Option(
             "--max-slots",
             min=1,
-            help="EPUB and TEI: character-slot limit "
+            help="EPUB and TEI: word-slot limit "
             f"(EPUB default {DEFAULT_MAX_SLOTS:,}; TEI default is the core converter's).",
             show_default=False,
         ),
