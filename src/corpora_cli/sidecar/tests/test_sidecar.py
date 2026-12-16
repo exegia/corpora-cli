@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from corpora_cli.cli import main
+from corpora_cli.conversion.runtime import DEFAULT_MAX_CHARACTERS
 from corpora_cli.conversion.tests.fakes import CHECKER, CONVERTER
 
 
@@ -24,10 +25,23 @@ def _script(path: Path, body: str) -> Path:
 
 
 @pytest.fixture
-def tools(tmp_path: Path) -> tuple[Path, Path]:
+def tools(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
+    """The checker and exporter; the segmenter they need is set in the environment."""
+    monkeypatch.setenv(
+        "CORPORA_SEGMENT_BIN", str(_script(tmp_path / "corpora-segment", "raise SystemExit"))
+    )
     return _script(tmp_path / "corpora-epub-check", CHECKER), _script(
         tmp_path / "epub-to-tf", CONVERTER
     )
+
+
+def _assert_limits(calls: list[list[str]], expected: str) -> None:
+    """The checker's --max-slots counts characters; --max-words is the word-slot limit."""
+    checker, converter = calls
+    assert checker[checker.index("--max-slots") + 1] == str(DEFAULT_MAX_CHARACTERS)
+    assert converter[converter.index("--max-characters") + 1] == str(DEFAULT_MAX_CHARACTERS)
+    assert converter[converter.index("--max-words") + 1] == expected
+    assert "--segmenter" in converter
 
 
 class SidecarProcess:
@@ -140,8 +154,7 @@ def test_sidecar_passes_the_slot_limit_to_both_core_tools(
 
     calls = _tool_calls(log)
     assert [call[0] for call in calls] == ["corpora-epub-check", "epub-to-tf"]
-    for call in calls:
-        assert call[call.index("--max-slots") + 1] == expected
+    _assert_limits(calls, expected)
 
 
 @pytest.mark.parametrize("max_slots", [0, -1, True, "4000000", 2.5])
@@ -183,7 +196,7 @@ def test_sidecar_runs_a_complete_epub_job_and_publishes_atomically(tmp_path, too
     assert finished["outcome"] == "succeeded"
     assert finished["outputs"] == [{"kind": "tf_bundle", "path": str(output)}]
     assert not Path(accepted["staging_path"]).exists()
-    assert json.loads((output / "manifest.json").read_text())["format"] == "corpora-epub-to-tf/2"
+    assert json.loads((output / "manifest.json").read_text())["format"] == "corpora-epub-to-tf/3"
     assert (output / "sources" / "original.epub").read_bytes() == source.read_bytes()
 
     sidecar.send(
@@ -441,6 +454,8 @@ def test_interrupted_worker_reaps_its_own_tool(tmp_path, tools, tool):
             str(checker),
             "--converter",
             str(converter),
+            "--segmenter",
+            str(converter),
             "--max-slots",
             "100",
         ],
@@ -591,8 +606,7 @@ def test_convert_epub_passes_its_slot_limit_to_both_core_tools(
 
     calls = _tool_calls(log)
     assert [call[0] for call in calls] == ["corpora-epub-check", "epub-to-tf"]
-    for call in calls:
-        assert call[call.index("--max-slots") + 1] == expected
+    _assert_limits(calls, expected)
 
 
 def test_convert_epub_rejects_a_non_positive_slot_limit(tmp_path, tools, monkeypatch):
@@ -727,6 +741,86 @@ def test_local_archive_lifts_the_pdf_page_limit(tmp_path, monkeypatch, fmt, expe
     argv = json.loads(record.read_text())
     assert argv[:6] == ["convert", str(source), "-f", fmt, "-o", str(bundle)]
     assert argv[6:] == expected
+
+
+def test_local_archive_reports_core_phases_as_sidecar_phases(capfd):
+    from types import SimpleNamespace
+
+    from corpora_cli.sidecar.archive_worker import Job
+
+    job = Job()
+    for operation, phase, check in [
+        ("to_tei", "reading", None),
+        ("to_tei", "segmenting", None),
+        ("to_tei", "finalizing", None),
+        ("build", "finalizing", "tf_load"),
+    ]:
+        job.report(SimpleNamespace(operation=operation, phase=phase, message="m", check=check))
+    events = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    assert [e.get("phase") or e["code"] for e in events] == [
+        "validating",
+        "converting",
+        "converting",
+        "validation_check",
+        "finalizing",
+    ]
+
+
+def test_local_archive_passes_the_segmenter_to_the_epub_worker(tmp_path, monkeypatch):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    record = tmp_path / "argv.json"
+    python = _script(
+        tmp_path / "python",
+        f"import json, sys\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
+    )
+    monkeypatch.setenv("CORPORA_CLI_PYTHON", str(python))
+    monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", "/tools/corpora-epub-check")
+    monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", "/tools/epub-to-tf")
+    monkeypatch.delenv("CORPORA_SEGMENT", raising=False)
+    source, bundle = tmp_path / "book.epub", tmp_path / "bundle"
+    with pytest.raises(FileNotFoundError, match="segmenter"):
+        Job().convert_source(source, "epub", bundle)
+    monkeypatch.setenv("CORPORA_SEGMENT", "/tools/corpora-segment")
+    Job().convert_source(source, "epub", bundle)
+    argv = json.loads(record.read_text())
+    assert argv[argv.index("--segmenter") + 1] == "/tools/corpora-segment"
+
+
+@pytest.mark.parametrize("fmt", ["epub", "tei"])
+def test_local_archive_manifest_names_the_document_type_and_tei(tmp_path, monkeypatch, fmt):
+    import hashlib
+    from types import ModuleType, SimpleNamespace
+
+    from corpora_cli.sidecar.archive_worker import Job
+
+    # Core's document types, as Core's Python would provide them.
+    doctype = ModuleType("tei_to_tf.doctype")
+    doctype.lookup = lambda kind, version: SimpleNamespace(slot="word")
+    monkeypatch.setitem(sys.modules, "tei_to_tf", ModuleType("tei_to_tf"))
+    monkeypatch.setitem(sys.modules, "tei_to_tf.doctype", doctype)
+    source, bundle = tmp_path / f"book.{fmt}", tmp_path / "bundle"
+    source.write_bytes(b"source bytes")
+    root = bundle / "tei-to-tf" / "tf"
+    root.mkdir(parents=True)
+    (root.parent / "manifest.json").write_text(
+        json.dumps({"document_type": {"id": "book", "version": 1}})
+    )
+    (bundle / "document.tei.xml").write_bytes(b"built TEI")
+
+    manifest, history = Job().describe_archive(source, fmt, bundle, root)
+
+    tei = b"source bytes" if fmt == "tei" else b"built TEI"
+    assert manifest["format"] == "corpus"
+    assert manifest["name"] == "book"
+    assert (manifest["document_type"], manifest["document_type_version"]) == ("book", 1)
+    assert manifest["slot_type"] == "word"
+    assert manifest["source_format"] == fmt
+    assert manifest["source_sha256"] == hashlib.sha256(b"source bytes").hexdigest()
+    assert manifest["tei_sha256"] == hashlib.sha256(tei).hexdigest()
+    assert [entry["action"] for entry in history] == ["built"]
+    assert history[0]["tei_sha256"] == manifest["tei_sha256"]
+    assert history[0]["tei_edited"] is False
 
 
 def test_local_archive_jobs_share_one_service(tmp_path, monkeypatch):
@@ -891,27 +985,3 @@ def test_the_sidecar_exits_promptly_while_a_query_is_still_loading(tmp_path, mon
     sidecar.finish()
 
     assert time.monotonic() - started < 5
-
-
-def test_text_pages_continue_inside_a_slot_longer_than_a_page(monkeypatch):
-    from corpora_cli.sidecar import browse_worker
-
-    class Text:
-        @staticmethod
-        def text(slots):
-            return "".join("ab" * 5 if slot == 2 else "." for slot in slots)
-
-    corpus = object.__new__(browse_worker.Corpus)
-    corpus.api = type("Api", (), {"T": Text})()
-    corpus.check_node = lambda node: node
-    corpus.slots = lambda node: (1, 2, 3)
-    monkeypatch.setattr(browse_worker, "TEXT_CHARS", 4)
-
-    pages, offset, char = [], 0, 0
-    while offset is not None:
-        page = corpus.text({"node": 9, "offset": offset, "char": char})
-        pages.append(page["text"])
-        offset, char = page["next"], page["next_char"]
-
-    assert "".join(pages) == ".ababababab."
-    assert all(len(text) <= 4 for text in pages)

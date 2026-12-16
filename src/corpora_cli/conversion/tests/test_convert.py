@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from corpora_cli.cli import main
+from corpora_cli.conversion.runtime import DEFAULT_MAX_CHARACTERS
 from corpora_cli.conversion.tests.fakes import CHECKER, CONVERTER
 
 # A core TEI/PDF command: `TOOL SOURCE --output DIR [options]`. It prints a
@@ -102,7 +103,7 @@ class TestEpub:
         captured = capsys.readouterr()
         assert captured.out.strip() == str(output)
         assert "validating: Checking the EPUB" in captured.err
-        assert (output / "tf" / "otype.tf").is_file()
+        assert (output / "tei-to-tf" / "tf" / "otype.tf").is_file()
         assert [call[0] for call in _calls(core)] == ["corpora-epub-check", "epub-to-tf"]
 
     def test_default_output_is_a_slugified_directory_in_cwd(
@@ -128,10 +129,14 @@ class TestEpub:
 
         assert main(["convert", str(source), "-o", str(tmp_path / "out"), "--repair", *args]) == 0
 
-        calls = _calls(core)
-        for call in calls:
-            assert call[call.index("--max-slots") + 1] == expected
-        assert "--repair" in calls[-1]
+        checker, converter = _calls(core)
+        # The checker's --max-slots counts characters; the exporter's --max-words is the
+        # word-slot limit.
+        assert checker[checker.index("--max-slots") + 1] == str(DEFAULT_MAX_CHARACTERS)
+        assert converter[converter.index("--max-characters") + 1] == str(DEFAULT_MAX_CHARACTERS)
+        assert converter[converter.index("--max-words") + 1] == expected
+        assert "--segmenter" in converter
+        assert "--repair" in converter
 
     def test_blocked_epub_is_a_failed_conversion(self, tmp_path, core, capsys):
         source = tmp_path / "broken.epub"

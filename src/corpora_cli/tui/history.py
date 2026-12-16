@@ -142,6 +142,18 @@ def import_receipts(db: sqlite3.Connection, api: str) -> None:
             db.execute("UPDATE attempts SET data=? WHERE id=?", (json.dumps(row), existing[0]))
 
 
+# Core's unpacked archive limit (corpus_validate.validator.MAX_UNPACKED_BYTES).
+MAX_DATASET_BYTES = 1_500_000_000
+
+
+def _dataset_dir(bundle: zipfile.ZipFile) -> Path:
+    """The folder holding the bundle's TF features: the shallowest one with otype.tf."""
+    folders = [Path(name).parent for name in bundle.namelist() if Path(name).name == "otype.tf"]
+    if not folders:
+        raise ValueError("Saved bundle has no otype.tf")
+    return min(folders, key=lambda folder: len(folder.parts))
+
+
 def dataset_archive(bundle: Path) -> Path:
     """Stage the same TF features as a local bundle, leaving its full owner ZIP intact."""
     dataset = bundle.with_suffix(".tf.zip")
@@ -151,15 +163,14 @@ def dataset_archive(bundle: Path) -> Path:
             zipfile.ZipFile(bundle) as source,
             zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as target,
         ):
+            dataset_dir = _dataset_dir(source)
             members = [
                 m
                 for m in source.infolist()
-                if Path(m.filename).parent == Path("tf") and m.filename.endswith(".tf")
+                if Path(m.filename).parent == dataset_dir and m.filename.endswith(".tf")
             ]
-            if "tf/otype.tf" not in {m.filename for m in members}:
-                raise ValueError("Saved bundle is missing tf/otype.tf")
-            # Match Core's expanded archive budget before reading compressed members.
-            if sum(m.file_size for m in members) > 64_000_000 or len(members) > 3_000:
+            # Match Core's archive limits before reading compressed members.
+            if sum(m.file_size for m in members) > MAX_DATASET_BYTES or len(members) > 3_000:
                 raise ValueError("Saved dataset exceeds Core's TF archive limits")
             for member in members:
                 with (

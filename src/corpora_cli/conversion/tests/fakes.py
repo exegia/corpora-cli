@@ -86,12 +86,12 @@ data = source.read_bytes()
 if data.startswith(b"fail-convert"):
     sys.exit(1)
 output.mkdir()
-(output / "tf").mkdir()
-(output / "tf" / "otype.tf").write_text("node\t1\\n", encoding="utf-8")
+(output / "tei-to-tf" / "tf").mkdir(parents=True)
+(output / "tei-to-tf" / "tf" / "otype.tf").write_text("node\t1\\n", encoding="utf-8")
 (output / "sources").mkdir()
 (output / "sources" / "original.epub").write_bytes(data)
 (output / "manifest.json").write_text(json.dumps({
-    "format": "corpora-epub-to-tf/2",
+    "format": "corpora-epub-to-tf/3",
     "source": {
         "sha256": hashlib.sha256(data).hexdigest(),
         "file": "sources/original.epub",
