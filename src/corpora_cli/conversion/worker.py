@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from corpora_cli.conversion.runtime import DEFAULT_MAX_CHARACTERS, EPUB_DATASET, EPUB_FORMAT
+
 MAX_WORKER_FRAME_BYTES = 1024 * 1024
 MAX_DIAGNOSTIC_TEXT_BYTES = MAX_WORKER_FRAME_BYTES - 4096
 
@@ -361,11 +363,12 @@ class _JsonReader:
             self._invalid()
 
 
-def _run_checker(checker: Path, source: Path, max_slots: int) -> tuple[int, set[str]]:
+def _run_checker(checker: Path, source: Path) -> tuple[int, set[str]]:
     """Stream the checker's diagnostics; return its exit code and blocking codes."""
     try:
         process = subprocess.Popen(
-            [str(checker), str(source), "--max-slots", str(max_slots)],
+            # The checker's `--max-slots` counts characters.
+            [str(checker), str(source), "--max-slots", str(DEFAULT_MAX_CHARACTERS)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -391,10 +394,16 @@ def _run_checker(checker: Path, source: Path, max_slots: int) -> tuple[int, set[
 
 
 def run(
-    source: Path, output: Path, checker: Path, converter: Path, repair: bool, max_slots: int
+    source: Path,
+    output: Path,
+    checker: Path,
+    converter: Path,
+    segmenter: Path,
+    repair: bool,
+    max_slots: int,
 ) -> int:
     _write_event({"type": "progress", "phase": "validating", "message": "Checking the EPUB"})
-    check_code, blocking_codes = _run_checker(checker, source, max_slots)
+    check_code, blocking_codes = _run_checker(checker, source)
 
     # Repair cannot decrypt content, so encryption stops the job either way.
     if check_code == 1 and ENCRYPTED_CODE in blocking_codes:
@@ -413,7 +422,11 @@ def run(
         str(output),
         "--checker",
         str(checker),
-        "--max-slots",
+        "--segmenter",
+        str(segmenter),
+        "--max-characters",
+        str(DEFAULT_MAX_CHARACTERS),
+        "--max-words",
         str(max_slots),
     ]
     if repair:
@@ -439,11 +452,11 @@ def run(
     source_record = manifest.get("source") if isinstance(manifest, dict) else None
     if (
         not isinstance(manifest, dict)
-        or manifest.get("format") != "corpora-epub-to-tf/2"
+        or manifest.get("format") != EPUB_FORMAT
         or not isinstance(source_record, dict)
         or source_record.get("sha256") != source_hash
         or source_record.get("file") != "sources/original.epub"
-        or not (output / "tf").is_dir()
+        or not (output / EPUB_DATASET).is_dir()
         or not (output / "sources" / "original.epub").is_file()
     ):
         raise WorkerFailureError(
@@ -463,12 +476,19 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--checker", type=Path, required=True)
     parser.add_argument("--converter", type=Path, required=True)
+    parser.add_argument("--segmenter", type=Path, required=True)
     parser.add_argument("--repair", action="store_true")
     parser.add_argument("--max-slots", type=int, required=True)
     try:
         args = parser.parse_args()
         result = run(
-            args.source, args.output, args.checker, args.converter, args.repair, args.max_slots
+            args.source,
+            args.output,
+            args.checker,
+            args.converter,
+            args.segmenter,
+            args.repair,
+            args.max_slots,
         )
         payload = {"type": "worker_result", "outcome": "succeeded" if result == 0 else "failed"}
     except KeyboardInterrupt:

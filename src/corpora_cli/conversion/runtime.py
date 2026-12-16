@@ -10,16 +10,22 @@ from pathlib import Path
 
 from corpora_cli.tools import find_executable
 
-# Default character-slot bound for local EPUB jobs. corpora-core has no fixed
-# ceiling, so callers may raise it; the core's 500 MiB byte limits still apply.
-# Jobs run on the user's own machine, so this is above the core's 1,000,000 default.
+# Default word-slot bound for local EPUB jobs (`epub-to-tf --max-words`). Jobs run on
+# the user's own machine, so this is above Core's 1,000,000 default.
 DEFAULT_MAX_SLOTS = 8_000_000
+# Character bound for the EPUB checker (`epub-to-tf --max-characters`). Its own default,
+# 1,000,000 characters, is about 170,000 words; this keeps it out of the word limit's way.
+DEFAULT_MAX_CHARACTERS = 80_000_000
+# What `epub-to-tf` writes: the bundle format and the dataset inside it.
+EPUB_FORMAT = "corpora-epub-to-tf/3"
+EPUB_DATASET = Path("tei-to-tf/tf")
 
 
 @dataclass(frozen=True)
 class EpubRuntime:
     checker: Path
     converter: Path
+    segmenter: Path
 
 
 def _atomic_publish_supported() -> bool:
@@ -32,14 +38,15 @@ def _atomic_publish_supported() -> bool:
 
 
 def discover_epub_runtime() -> EpubRuntime | None:
-    """Return tools only when both the core validator and exporter can run."""
+    """Return tools only when the core validator, exporter and segmenter can run."""
     if os.name != "posix" or not _atomic_publish_supported():
         return None
     checker = find_executable("CORPORA_EPUB_CHECK_BIN", "corpora-epub-check")
     converter = find_executable("CORPORA_EPUB_TO_TF_BIN", "epub-to-tf")
-    if checker is None or converter is None:
+    segmenter = discover_segmenter()
+    if checker is None or converter is None or segmenter is None:
         return None
-    return EpubRuntime(checker=checker, converter=converter)
+    return EpubRuntime(checker=checker, converter=converter, segmenter=segmenter)
 
 
 @dataclass(frozen=True)

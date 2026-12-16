@@ -1,17 +1,21 @@
 """Build one local archive under the sidecar-owned staging directory.
 
-Runs under Core's Python. Describing the dataset, checking it in Context-Fabric and
-packing and verifying the archive are Core's `corpus_validate.build` steps; this
-worker forwards their progress and adds the CLI's own feature check.
+Runs under Core's Python. Plain text and Markdown go through Core's two operations,
+`corpus_validate.convert.to_tei` then `build`. EPUB, PDF and TEI go through their
+converters, then Core's `corpus_validate.build` steps describe, check and pack the
+dataset. This worker forwards their progress and adds the CLI's own feature check.
 """
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -24,6 +28,15 @@ FIX = {
     "epub": "Correct the reported EPUB member, re-export the book and select it again.",
 }
 PHASES = ["validating", "validating", "converting", "validating_corpus", "finalizing"]
+# Core's to_tei phases, as the sidecar's: reading the source checks it; the rest converts.
+TO_TEI_PHASES = {
+    "reading": "validating",
+    "detecting": "validating",
+    "building_tei": "converting",
+    "segmenting": "converting",
+    "finalizing": "converting",  # The TEI folder is written; the archive is still to come.
+}
+ARCHIVE = Path("finished.corpus")
 
 
 class Job:
@@ -76,11 +89,11 @@ class Job:
                 if b"%PDF-" not in pdf.read(1024):
                     self.fix = "Export a PDF from the original document and choose that file."
                     raise ValueError("The file has no PDF header.")
-        bundle = Path("bundle").absolute()
         if fmt in ("plain", "markdown"):
-            self.make_text(source, bundle)
-        else:
-            self.convert_source(source, fmt, bundle)
+            self.build_text(source, fmt)
+            return
+        bundle = Path("bundle").absolute()
+        self.convert_source(source, fmt, bundle)
         roots = list(bundle.rglob("otype.tf"))
         if len(roots) != 1:
             raise ValueError("Expected one converted Text-Fabric dataset.")
@@ -90,14 +103,18 @@ class Job:
         self.validate_corpus(root, fmt)
         self.finalize(source, fmt, bundle, root)
 
+    def report(self, event):
+        """Report one Core event; a passed archive check is also a diagnostic."""
+        if event.check:
+            self.emit(
+                type="diagnostic", severity="info", code="validation_check", message=event.check
+            )
+        phase = TO_TEI_PHASES[event.phase] if event.operation == "to_tei" else event.phase
+        self.emit(type="progress", phase=phase, message=event.message[:1200])
+
     def forward(self, events):
-        """Report Core's build events; a passed archive check is also a diagnostic."""
         for event in events:
-            if event.check:
-                self.emit(
-                    type="diagnostic", severity="info", code="validation_check", message=event.check
-                )
-            self.emit(type="progress", phase=event.phase, message=event.message[:1200])
+            self.report(event)
 
     def describe_extraction(self, root):
         """Name every node type and feature the converter wrote (step 2)."""
@@ -112,44 +129,40 @@ class Job:
         self.forward(check_dataset(root))
         self.check_features(root, fmt)
 
-    def make_text(self, source, bundle):
-        from tf.fabric import Fabric
+    def build_text(self, source, fmt):
+        """Plain text and Markdown: Core's TEI folder, then Core's verified archive."""
+        from corpus_validate.convert import build, to_tei
 
         with source.open(encoding="utf-8", newline="") as stream:
-            lines = list(stream)
-        if any("\x00" in line for line in lines):
-            raise ValueError("The selected text contains a NUL character.")
-        self.update(2, "Writing UTF-8 text in source order, preserving line endings and markup.")
-        bundle.mkdir()
-        text = dict(enumerate(lines, 1))
-        doc = len(lines) + 1
-        types = dict.fromkeys(text, "line")
-        types[doc] = "document"
-        if not Fabric(locations=str(bundle), silent="deep").save(
-            nodeFeatures={"otype": types, "text": text, "document": {doc: source.stem}},
-            edgeFeatures={"oslots": {doc: set(text)}},
-            metaData={
-                "otype": {"valueType": "str"},
-                "text": {"valueType": "str"},
-                "document": {"valueType": "str"},
-                "oslots": {"valueType": "str"},
-                "otext": {
-                    "fmt:text-orig-full": "{text}",
-                    "sectionTypes": "document",
-                    "sectionFeatures": "document",
-                },
-            },
-        ):
-            raise ValueError("Text-Fabric could not write the document.")
+            if any("\x00" in line for line in stream):
+                raise ValueError("The selected text contains a NUL character.")
+        tei = to_tei(
+            source, Path("tei-workspace").absolute(), source_format=fmt, progress=self.report
+        )
+        self.fix = "Review the Core validation reasons and convert the source again."
+        build(Path(tei["tei_folder"]), ARCHIVE.absolute(), progress=self.report)
+        features = Path("archive-dataset").absolute()
+        features.mkdir()
+        with zipfile.ZipFile(ARCHIVE) as archive:
+            for name in archive.namelist():
+                if Path(name).parent == Path("corpora") and name.endswith(".tf"):
+                    (features / Path(name).name).write_bytes(archive.read(name))
+        # Core's build has already packed and verified the archive, so this check
+        # reports as part of finalizing.
+        self.check_features(features, fmt, step=4)
 
     def convert_source(self, source, fmt, bundle):
         env = os.environ.copy()
         if fmt == "epub":
             checker = env.get("CORPORA_EPUB_CHECK_BIN")
             converter = env.get("CORPORA_EPUB_TO_TF_BIN")
-            if not checker or not converter:
-                self.fix = "Install corpora-epub-check and epub-to-tf and restart the sidecar."
-                raise FileNotFoundError("The EPUB converter or checker is missing.")
+            segmenter = env.get("CORPORA_SEGMENT")
+            if not checker or not converter or not segmenter:
+                self.fix = (
+                    "Install corpora-epub-check, epub-to-tf and corpora-segment "
+                    "and restart the sidecar."
+                )
+                raise FileNotFoundError("The EPUB converter, checker or segmenter is missing.")
             args = [
                 env["CORPORA_CLI_PYTHON"],
                 "-m",
@@ -162,6 +175,8 @@ class Job:
                 checker,
                 "--converter",
                 converter,
+                "--segmenter",
+                segmenter,
                 "--max-slots",
                 str(sys.maxsize),
             ]
@@ -222,10 +237,55 @@ class Job:
         """Pack the validated dataset and verify the packed archive (step 4)."""
         from corpus_validate.build import pack_archive
 
-        self.forward(pack_archive(source, fmt, bundle, root, Path("finished.corpus")))
+        manifest, history = self.describe_archive(source, fmt, bundle, root)
+        self.forward(pack_archive(root, ARCHIVE, manifest, history))
 
-    def check_features(self, root, fmt):
-        """Check the Context-Fabric schema of the converted dataset (step 3)."""
+    def describe_archive(self, source, fmt, bundle, root):
+        """The archive's `CorpusManifest` and `CorpusHistoryEntry` list.
+
+        The converters build the dataset with tei-to-tf, whose manifest beside the
+        dataset names the document type. EPUB and PDF keep their TEI as
+        `document.tei.xml`; a TEI source is its own TEI.
+        """
+        from importlib.metadata import PackageNotFoundError, version
+
+        from tei_to_tf.doctype import lookup
+
+        dataset = json.loads((root.parent / "manifest.json").read_text(encoding="utf-8"))
+        kind = dataset["document_type"]
+        tei = source if fmt == "tei" else bundle / "document.tei.xml"
+        tei_sha256 = sha256(tei)
+        tools = {}
+        for name in ("corpora-to-tei", "corpora-tei-to-tf", "corpora-corpus-validate"):
+            try:
+                tools[name] = version(name)
+            except PackageNotFoundError:
+                tools[name] = "unknown"
+        manifest = {
+            "format": "corpus",
+            "name": source.stem,
+            "document_type": kind["id"],
+            "document_type_version": kind["version"],
+            "slot_type": lookup(kind["id"], kind["version"]).slot,
+            "language": None,
+            "licence": None,
+            "source_format": fmt,
+            "source_sha256": sha256(source),
+            "tei_sha256": tei_sha256,
+            "tools": tools,
+        }
+        history = [
+            {
+                "action": "built",
+                "at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "tei_sha256": tei_sha256,
+                "tei_edited": False,
+            }
+        ]
+        return manifest, history
+
+    def check_features(self, root, fmt, step=3):
+        """Check the Context-Fabric schema of the converted dataset (step 3 by default)."""
         self.fix = (
             "Check the reported feature and regenerate the dataset with the source converter."
         )
@@ -237,10 +297,10 @@ class Job:
         cli = os.environ["CORPORA_CLI_BIN"]
         if fmt == "tei":
             args = [cli, "validate", str(dataset), "--tei-report", str(report), "--json"]
-            self.update(3, "Checking the Context-Fabric schema and TEI feature coverage.")
+            self.update(step, "Checking the Context-Fabric schema and TEI feature coverage.")
         else:
             args = [cli, "explore", str(dataset), "--report", "inventory", "-o", str(report)]
-            self.update(3, "Checking the Context-Fabric schema and indexing dataset features.")
+            self.update(step, "Checking the Context-Fabric schema and indexing dataset features.")
         result = subprocess.run(args, capture_output=True, text=True, errors="replace")
         if result.returncode:
             details = (result.stderr.strip() or result.stdout.strip())[-1000:]
@@ -257,7 +317,7 @@ class Job:
         features = len(inventory["features"])
         types = len(inventory["structure"]["node_types_in_corpus_order"])
         self.update(
-            3,
+            step,
             f"Context-Fabric schema validated successfully. {features:,} features "
             f"across {types:,} node types.",
         )
@@ -270,6 +330,14 @@ class Job:
             )
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 if __name__ == "__main__":
     job = Job()
     try:
@@ -278,7 +346,7 @@ if __name__ == "__main__":
         job.emit(type="worker_result", outcome="succeeded")
     except Exception as exc:
         if isinstance(exc, ImportError):
-            job.fix = "Use a Core validator installation supporting validate_local_archive."
+            job.fix = "Use a Core installation that provides corpus_validate.convert."
         job.emit(type="diagnostic", severity="error", code="suggested_fix", message=job.fix)
         job.emit(
             type="worker_result", outcome="failed", message=str(exc)[:1600] or type(exc).__name__

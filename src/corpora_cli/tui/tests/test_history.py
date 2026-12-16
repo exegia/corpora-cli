@@ -6,6 +6,8 @@ import json
 import zipfile
 from uuid import uuid4
 
+import pytest
+
 from corpora_cli.tui import history as store
 
 
@@ -43,7 +45,7 @@ def test_owner_job_merge_reopen_and_verified_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "current_owner", lambda api: account[0])
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("tf/otype.tf", "example")
+        archive.writestr("tei-to-tf/tf/otype.tf", "example")
         archive.writestr("sources/original.epub", "source")
     bundle = buffer.getvalue()
     receipt = {
@@ -116,3 +118,24 @@ def test_recover_receipt_and_retry_terminal_owner_job(tmp_path, monkeypatch):
     assert retry == {**row["request"], "id": ""}
     assert json.loads((handoff / f"receipt-{job}.json").read_text()) == prior
     assert store.history("list", "", api)["rows"][0]["outcome"] == "failed"
+
+
+def test_dataset_archive_takes_the_features_beside_the_shallowest_otype(tmp_path):
+    bundle = tmp_path / "bundle.zip"
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("tei-to-tf/tf/otype.tf", "types")
+        archive.writestr("tei-to-tf/tf/word.tf", "words")
+        archive.writestr("tei-to-tf/tf/notes.txt", "not a feature")
+        archive.writestr("qa/copy/tf/otype.tf", "a deeper copy")
+        archive.writestr("sources/original.epub", "source")
+    with zipfile.ZipFile(store.dataset_archive(bundle)) as dataset:
+        assert sorted(dataset.namelist()) == ["otype.tf", "word.tf"]
+        assert dataset.read("otype.tf") == b"types"
+
+
+def test_dataset_archive_needs_otype(tmp_path):
+    bundle = tmp_path / "bundle.zip"
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("sources/original.epub", "source")
+    with pytest.raises(ValueError, match="otype.tf"):
+        store.dataset_archive(bundle)

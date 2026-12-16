@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from corpora_cli.conversion.runtime import EPUB_DATASET, EPUB_FORMAT
 from corpora_cli.sidecar import JobError, run_epub_conversion
 
 
@@ -130,11 +131,11 @@ def bundle_zip(directory: Path, target: Path, source_digest: str) -> None:
             manifest = json.loads(archive.read("manifest.json"))
             with archive.open("sources/original.epub") as epub:
                 copied_digest = hashlib.file_digest(epub, "sha256").hexdigest()
-            archive.getinfo("tf/otype.tf")
+            archive.getinfo((EPUB_DATASET / "otype.tf").as_posix())
         except KeyError as error:
             raise HandoffError("Published EPUB bundle is incomplete") from error
         if (
-            manifest.get("format") != "corpora-epub-to-tf/2"
+            manifest.get("format") != EPUB_FORMAT
             or manifest.get("source", {}).get("sha256") != source_digest
             or copied_digest != source_digest
         ):
