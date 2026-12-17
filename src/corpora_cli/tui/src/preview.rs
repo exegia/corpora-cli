@@ -149,19 +149,20 @@ mod tests {
     use std::ptr::NonNull;
 
     // Locate the two runs independently by their text; the browser tests
-    // assert Core's IDs, which are never supplied to WebKit.
+    // assert Core's IDs, which are never supplied to WebKit. The phrases come
+    // from chapter one of the synthetic EPUB in `tests/make_test_epub.py`.
     const SELECT: &str = r#"
     ;(() => {
         const runs = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         const texts = [];
         while (runs.nextNode()) texts.push(runs.currentNode);
-        const a = texts.find(n => n.data.includes('fifteenth year'));
-        const b = texts.find(n => n.data.includes('came to Nazareth'));
+        const a = texts.find(n => n.data.includes('harbour bell'));
+        const b = texts.find(n => n.data.includes('salt road'));
         const select = (start, i, end, j) => {
             window.getSelection().setBaseAndExtent(start, i, end, j);
         };
-        setTimeout(() => select(a, a.data.indexOf('fifteenth'), a, a.data.indexOf('year') + 4), 200);
-        setTimeout(() => select(a, a.length - 10, b, b.data.indexOf('Nazareth') + 8), 1200);
+        setTimeout(() => select(a, a.data.indexOf('harbour'), a, a.data.indexOf('bell') + 4), 200);
+        setTimeout(() => select(a, a.length - 10, b, b.data.indexOf('salt road') + 9), 1200);
     })();
     "#;
 
@@ -171,8 +172,8 @@ mod tests {
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         const runs = [];
         while (walker.nextNode()) runs.push(walker.currentNode);
-        const a = runs.find(n => n.data.includes('fifteenth year'));
-        const b = runs.find(n => n.data.includes('came to Nazareth'));
+        const a = runs.find(n => n.data.includes('harbour bell'));
+        const b = runs.find(n => n.data.includes('salt road'));
         if (!a || !b) return null;
         function caret(node, offset) {
             const range = document.createRange();
@@ -181,7 +182,7 @@ mod tests {
             return range.getBoundingClientRect();
         }
         window.scrollBy(0, caret(b, 0).top - window.innerHeight / 2);
-        return [caret(a, a.length - 10), caret(b, b.data.indexOf('Nazareth') + 8)]
+        return [caret(a, a.length - 10), caret(b, b.data.indexOf('salt road') + 9)]
             .flatMap(rect => [rect.x, rect.y + rect.height / 2]);
     })();
     "#;

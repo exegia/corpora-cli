@@ -412,7 +412,7 @@ pub struct Browser {
     pending: bool,
     error: Option<String>,
     preview_focus: bool,
-    view: usize, // reading text, retained HTML, features
+    view: usize, // reading text, TEI markup, features
     scroll: u16,
     tree_area: Rect,
     preview_area: Rect,
@@ -691,7 +691,7 @@ impl Browser {
                 })
                 .is_ok();
         } else {
-            self.error = Some("Select an exported EPUB chapter or element.".into());
+            self.error = Some("Select a node of the EPUB's TEI text.".into());
         }
     }
 
@@ -813,7 +813,7 @@ impl Browser {
             Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
         self.toolbar = toolbar;
         frame.render_widget(
-            Paragraph::new("← Completed   Reading [r]   HTML [h]   Features [f]   WebKit [w]"),
+            Paragraph::new("← Completed   Reading [r]   TEI [h]   Features [f]   WebKit [w]"),
             toolbar,
         );
         let panes = if area.width < 64 {
@@ -882,7 +882,7 @@ impl Browser {
                 1 => page
                     .html
                     .as_deref()
-                    .unwrap_or("No HTML available for this node."),
+                    .unwrap_or("No TEI markup for this node."),
                 2 if page.features.is_empty() => "No features available.",
                 2 => &page.features,
                 _ if page.text.is_empty() => "No reading text for this node.",
@@ -912,7 +912,7 @@ impl Browser {
                 .wrap(Wrap { trim: false })
                 .scroll((self.scroll, 0))
                 .block(panel(
-                    ["Reading preview", "HTML preview", "TF features"][self.view],
+                    ["Reading preview", "TEI markup", "TF features"][self.view],
                     self.preview_focus,
                 )),
             self.preview_area,
@@ -930,10 +930,10 @@ mod tests {
     #[test]
     fn core_page_preserves_hierarchy_markup_and_feature_values() {
         let page = export_page(&json!({"rows":[{"id":11,"label":"heading","branch":false}],"more":48,
-            "detail":{"id":5,"origin":"Original EPUB XHTML","text":"Chapter","html":"<h1>Chapter</h1>","features":{"count":2}}})).unwrap();
+            "detail":{"id":5,"origin":"TEI document.tei.xml","text":"Chapter","html":"<head>Chapter</head>","features":{"count":2}}})).unwrap();
         assert_eq!(page.children[0].node, Node::Export(11));
         assert_eq!(page.more, Some(48));
-        assert_eq!(page.html.as_deref(), Some("<h1>Chapter</h1>"));
+        assert_eq!(page.html.as_deref(), Some("<head>Chapter</head>"));
         assert_eq!(page.features, "count: 2");
     }
 
@@ -1020,34 +1020,68 @@ mod tests {
             .join("\n")
     }
 
+    /// The row of the given node type whose label contains `text`.
+    #[cfg(target_os = "macos")]
+    fn row_with(browser: &Browser, kind: &str, text: &str) -> u64 {
+        browser
+            .rows
+            .iter()
+            .find_map(|r| match r.item.node {
+                Node::Export(id)
+                    if r.item.label.starts_with(kind) && r.item.label.contains(text) =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {kind} row contains {text:?}"))
+    }
+
+    /// Native windows from parallel tests compete for focus, which can swallow
+    /// a synthetic drag, so the WebKit tests run one at a time.
+    #[cfg(target_os = "macos")]
+    static WEBKIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Open the synthetic EPUB bundle built from `tests/make_test_epub.py`,
+    /// expand chapter one and its first two paragraphs, and return the two
+    /// sentences that the WebKit gestures in `preview.rs` select.
+    #[cfg(target_os = "macos")]
+    fn open_gesture_sentences(gesture: &'static str) -> (Browser, u64, u64) {
+        let mut browser = Browser::new(std::env::var("CORPORA_TEST_EPUB_BUNDLE").unwrap());
+        settle(&mut browser);
+        let Node::Export(chapter) = browser.rows[0].item.node else {
+            panic!("expected the EPUB page view");
+        };
+        select_node(&mut browser, chapter);
+        for text in ["copper lantern", "salt road"] {
+            let paragraph = row_with(&browser, "paragraph", text);
+            select_node(&mut browser, paragraph);
+        }
+        let first = row_with(&browser, "sentence", "harbour bell");
+        let second = row_with(&browser, "sentence", "salt road");
+        browser.test_gesture = gesture;
+        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+        (browser, first, second)
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "opens native WebKit and requires CORPORA_TEST_BIBLE_BUNDLE"]
-    fn webkit_selects_text_in_evangelicon_chapter_one() {
-        let mut browser = Browser::new(std::env::var("CORPORA_TEST_BIBLE_BUNDLE").unwrap());
-        settle(&mut browser);
-        for id in [252118, 252236, 252258, 252261] {
-            select_node(&mut browser, id);
-        }
-        browser.test_gesture = "select";
-        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
-        for expected in [vec![252259], vec![252259, 252262]] {
+    #[ignore = "opens native WebKit and requires CORPORA_TEST_EPUB_BUNDLE"]
+    fn webkit_selects_text_within_and_across_paragraphs() {
+        let _one_window = WEBKIT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut browser, first, second) = open_gesture_sentences("select");
+        for expected in [vec![first], vec![first, second]] {
             assert_webkit_highlights(&mut browser, expected);
         }
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "drags across two paragraphs in native WebKit using a real EPUB bundle"]
+    #[ignore = "drags across two paragraphs in native WebKit and requires CORPORA_TEST_EPUB_BUNDLE"]
     fn webkit_mouse_drag_across_paragraphs() {
-        let mut browser = Browser::new(std::env::var("CORPORA_TEST_BIBLE_BUNDLE").unwrap());
-        settle(&mut browser);
-        for id in [252118, 252236, 252258, 252261] {
-            select_node(&mut browser, id);
-        }
-        browser.test_gesture = "drag";
-        browser.key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
-        assert_webkit_highlights(&mut browser, vec![252259, 252262]);
+        let _one_window = WEBKIT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut browser, first, second) = open_gesture_sentences("drag");
+        assert_webkit_highlights(&mut browser, vec![first, second]);
     }
 
     #[cfg(target_os = "macos")]
@@ -1078,48 +1112,59 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires CORPORA_TEST_BIBLE_BUNDLE and the configured Core interpreter"]
-    fn browse_two_real_epub_headings() {
-        let path = std::env::var("CORPORA_TEST_BIBLE_BUNDLE").unwrap();
-        let mut browser = Browser::new(path);
+    #[ignore = "requires CORPORA_TEST_EPUB_BUNDLE and the configured Core interpreter"]
+    fn browse_epub_bundle_tree_tei_and_features() {
+        let mut browser = Browser::new(std::env::var("CORPORA_TEST_EPUB_BUNDLE").unwrap());
         settle(&mut browser);
-        select_node(&mut browser, 252117);
-        select_node(&mut browser, 252124);
-        select_node(&mut browser, 252130);
-        assert!(render(&mut browser, 128, 40).contains("THE VERY FIRST BIBLE"));
+        let Node::Export(division) = browser.rows[0].item.node else {
+            panic!("expected the EPUB page view");
+        };
+        select_node(&mut browser, division);
+        let Some(Node::Export(child)) = browser.rows.get(1).map(|r| r.item.node.clone()) else {
+            panic!("the first division has no child nodes");
+        };
+        select_node(&mut browser, child);
         browser.key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
-        assert!(render(&mut browser, 128, 40).contains("auto_bookmark_table_of_contents_2"));
-        select_node(&mut browser, 252118);
-        browser.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
-        browser.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
-        settle(&mut browser);
-        select_node(&mut browser, 252237);
-        assert!(render(&mut browser, 128, 40).contains("P_Heading_1"));
+        let markup = render(&mut browser, 128, 40);
+        assert!(
+            markup.contains("TEI document.tei.xml") && markup.contains("TEI markup"),
+            "{markup}"
+        );
         browser.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE));
         let compact = render(&mut browser, 80, 24);
         assert!(
-            compact.contains("TF features") && compact.contains("otype: element"),
+            compact.contains("TF features") && compact.contains("source_path"),
             "{compact}"
         );
     }
+
     #[test]
-    #[ignore = "requires CORPORA_TEST_BIBLE_BUNDLE and the configured Core interpreter"]
+    #[ignore = "requires CORPORA_TEST_EPUB_BUNDLE and the configured Core interpreter"]
     fn raw_tf_fallback_reads_core_sections_passages_and_features() {
         let bundle =
-            std::path::PathBuf::from(std::env::var_os("CORPORA_TEST_BIBLE_BUNDLE").unwrap());
-        let mut browser = Browser::new(bundle.join("tf").to_string_lossy().into_owned());
+            std::path::PathBuf::from(std::env::var_os("CORPORA_TEST_EPUB_BUNDLE").unwrap());
+        let tf = bundle.join("tei-to-tf").join("tf");
+        let mut browser = Browser::new(tf.to_string_lossy().into_owned());
         settle(&mut browser);
-        assert!(
-            matches!(&browser.rows[0].item.node, Node::Section(name) if name == "CoverPage_html")
-        );
-        browser.activate(true);
-        assert!(matches!(browser.rows[1].item.node, Node::Passage(_)));
-        browser.select(1);
+        assert!(matches!(&browser.rows[0].item.node, Node::Section(_)));
+        // Expand the first section at each level until its passages show.
+        let mut row = 0;
+        let passage = loop {
+            browser.select(row);
+            browser.activate(true);
+            settle(&mut browser);
+            match browser.rows.get(row + 1).map(|r| &r.item.node) {
+                Some(Node::Passage(_)) => break row + 1,
+                Some(Node::Section(_)) => row += 1,
+                _ => panic!("no passages under the first section"),
+            }
+        };
+        browser.select(passage);
         settle(&mut browser);
         browser.key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE));
         let frame = render(&mut browser, 80, 24);
         assert!(
-            frame.contains("TF features") && frame.contains("document: CoverPage_html"),
+            frame.contains("TF features") && frame.contains("source_path"),
             "{frame}"
         );
     }
