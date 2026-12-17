@@ -29,3 +29,4 @@ class Job:
     cancel_requested: bool = False
     finished: bool = False
     archive: bool = False
+    tei_folder: bool = False
