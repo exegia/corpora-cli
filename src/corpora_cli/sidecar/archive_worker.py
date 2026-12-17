@@ -481,11 +481,15 @@ class Job:
                 hints = data.get("gate", {}).get("diagnosis", [])
                 if findings is not None and data.get("status") == "gated":
                     # Each weak page already carries its own suggestion.
-                    self.fix = "Fix the weakest pages, or convert a clean scan or text-layer PDF."
+                    self.fix = (
+                        "Provide a better-quality PDF: a clean scan at 300 dpi or more, or a PDF "
+                        "with a text layer. The issues list the pages that failed."
+                    )
                     raise RefusedError(
                         "legibility_gate",
-                        f"The PDF scored {data['gate']['score']:.2%}, below the "
-                        f"{data['gate']['min_score']:.0%} legibility gate; no TEI was written.",
+                        f"The PDF is not legible enough to convert: {data['gate']['score']:.2%}, "
+                        f"below the {data['gate']['min_score']:.0%} legibility gate. No TEI was "
+                        "written; provide a better-quality PDF.",
                     )
                 if hints:
                     self.fix = " ".join(hints)[:1200]
@@ -515,7 +519,7 @@ class Job:
                 **(
                     {}
                     if passed
-                    else {"suggestion": "Fix the weakest pages below, or use a clean scan."}
+                    else {"suggestion": "Provide a better-quality PDF, or fix the pages below."}
                 ),
             )
             hints = {}
