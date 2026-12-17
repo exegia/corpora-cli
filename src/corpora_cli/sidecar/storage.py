@@ -178,6 +178,14 @@ def _snapshot_source(source: Path, stage_fd: int) -> None:
 
 def _rename_noreplace(parent_fd: int, source_name: str, output_name: str) -> None:
     """Atomically publish a sibling directory only if the destination is absent."""
+    _rename_noreplace_between(parent_fd, source_name, parent_fd, output_name)
+
+
+def _rename_noreplace_between(
+    source_fd: int, source_name: str, parent_fd: int, output_name: str
+) -> None:
+    """Atomically move `source_name` under `source_fd` to `output_name` under
+    `parent_fd`, only if the destination is absent."""
     libc = ctypes.CDLL(None, use_errno=True)
     source = os.fsencode(source_name)
     output = os.fsencode(output_name)
@@ -194,7 +202,7 @@ def _rename_noreplace(parent_fd: int, source_name: str, output_name: str) -> Non
             ctypes.c_uint,
         ]
         rename.restype = ctypes.c_int
-        result = rename(parent_fd, source, parent_fd, output, 0x00000004)  # RENAME_EXCL
+        result = rename(source_fd, source, parent_fd, output, 0x00000004)  # RENAME_EXCL
     elif sys.platform.startswith("linux"):
         try:
             rename = libc.renameat2
@@ -208,7 +216,7 @@ def _rename_noreplace(parent_fd: int, source_name: str, output_name: str) -> Non
             ctypes.c_uint,
         ]
         rename.restype = ctypes.c_int
-        result = rename(parent_fd, source, parent_fd, output, 0x00000001)  # RENAME_NOREPLACE
+        result = rename(source_fd, source, parent_fd, output, 0x00000001)  # RENAME_NOREPLACE
     else:
         raise OSError(errno.ENOTSUP, "atomic no-replace rename is unavailable")
     if result != 0:
@@ -264,6 +272,17 @@ def _publish_stage(job: Job) -> None:
         stage_info = os.fstat(stage_fd)
         if (stage_info.st_dev, stage_info.st_ino) != (job.stage_device, job.stage_inode):
             raise JobError("staging_changed", "The job staging directory changed unexpectedly.")
+        if job.tei_folder:
+            # The worker wrote the folder inside the stage; move it out, never over
+            # an existing path.
+            _rename_noreplace_between(stage_fd, "tei-output", job.parent_fd, job.output.name)
+            published = True
+            if not _remove_stage(job):
+                raise JobError(
+                    "cleanup_incomplete",
+                    f"TEI folder saved; remove staging directory {job.stage_path}.",
+                )
+            return
         if job.archive:
             os.link(
                 "finished.corpus",

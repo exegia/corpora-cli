@@ -16,6 +16,10 @@ from .jobs import EpubJobManager
 from .models import JobError
 
 REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
+SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
+# Operations the local archive worker runs: one source straight to a corpus, or the
+# reviewed route, source to TEI folder, then the validated TEI to a corpus.
+ARCHIVE_OPERATIONS = ("source_to_corpus", "source_to_tei", "tei_to_corpus")
 
 
 class ProtocolViolationError(Exception):
@@ -102,8 +106,9 @@ def _handle_request(
                 {"operation", "input", "output", "options"},
                 request_id,
             )
-            archive = message.get("operation") == "source_to_corpus"
-            if not archive and message.get("operation") != "epub_to_tf":
+            operation = message.get("operation")
+            archive = operation in ARCHIVE_OPERATIONS
+            if not archive and operation != "epub_to_tf":
                 raise JobError(
                     "unsupported_operation", "This sidecar does not support that operation."
                 )
@@ -118,12 +123,27 @@ def _handle_request(
                 raise JobError(
                     "invalid_output", "Output must contain only an absolute local directory path."
                 )
-            if not isinstance(options, dict) or set(options) - {"repair", "max_slots"}:
+            allowed = (
+                {"expected_tei_sha256"}
+                if operation == "tei_to_corpus"
+                else set()
+                if archive
+                else {"repair", "max_slots"}
+            )
+            if not isinstance(options, dict) or set(options) - allowed:
                 raise JobError(
                     "invalid_options", "The request contains unsupported conversion options."
                 )
-            if archive and options:
-                raise JobError("invalid_options", "Local archive conversion takes no options.")
+            expected = options.get("expected_tei_sha256")
+            if operation == "tei_to_corpus" and (
+                not isinstance(expected, str) or not SHA256.fullmatch(expected)
+            ):
+                raise JobError(
+                    "invalid_options",
+                    "Building a corpus needs expected_tei_sha256: the sha256 of the TEI "
+                    "you validated.",
+                )
+            options = {} if archive else options
             repair = options.get("repair", False)
             if type(repair) is not bool:
                 raise JobError("invalid_options", "The repair option must be a boolean.")
@@ -134,7 +154,13 @@ def _handle_request(
                 )
             if archive:
                 accepted = manager.start(
-                    request_id, source.get("path"), output.get("path"), False, archive=True
+                    request_id,
+                    source.get("path"),
+                    output.get("path"),
+                    False,
+                    archive=True,
+                    operation=operation,
+                    expected_tei_sha256=expected,
                 )
             else:
                 accepted = manager.start(
