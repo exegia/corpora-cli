@@ -50,7 +50,7 @@ class EpubJobManager:
     @property
     def capabilities(self) -> list[str]:
         return (["epub_to_tf"] if self.runtime is not None else []) + (
-            ["source_to_corpus"] if discover_core_python() else []
+            ["source_to_corpus", "source_to_tei", "tei_to_corpus"] if discover_core_python() else []
         )
 
     def active_count(self) -> int:
@@ -66,7 +66,12 @@ class EpubJobManager:
         max_slots: int = DEFAULT_MAX_SLOTS,
         *,
         archive: bool = False,
+        operation: str = "source_to_corpus",
+        expected_tei_sha256: str | None = None,
     ) -> dict[str, Any]:
+        """Start one job. `archive` runs `operation` in the local archive worker:
+        `source_to_corpus` and `tei_to_corpus` publish a new `.corpus` file,
+        `source_to_tei` a new TEI folder."""
         if not archive and self.runtime is None:
             raise JobError(
                 "runtime_unavailable",
@@ -79,10 +84,19 @@ class EpubJobManager:
             )
 
         source = _resolve_input(source_value, bounded=not archive)
-        if archive and (
-            not isinstance(output_value, str) or Path(output_value).suffix != ".corpus"
+        tei_folder = archive and operation == "source_to_tei"
+        if tei_folder and (
+            not isinstance(output_value, str) or Path(output_value).suffix == ".corpus"
+        ):
+            raise JobError("invalid_output", "Choose a new folder for the TEI.")
+        if (
+            archive
+            and not tei_folder
+            and (not isinstance(output_value, str) or Path(output_value).suffix != ".corpus")
         ):
             raise JobError("invalid_output", "Choose a new .corpus file.")
+        if operation == "tei_to_corpus" and Path(str(source)).name != "text.xml":
+            raise JobError("invalid_input", "Choose the text.xml of a TEI folder.")
         output, parent_fd = _resolve_output(output_value, source)
         lock_fd = -1
         stage_path: Path | None = None
@@ -116,6 +130,11 @@ class EpubJobManager:
                     str(Path(__file__).with_name("archive_worker.py")),
                     str(source),
                 ]
+                if operation == "source_to_tei":
+                    command.append("tei")
+                elif operation == "tei_to_corpus":
+                    assert expected_tei_sha256 is not None
+                    command += ["build", expected_tei_sha256]
             else:
                 assert self.runtime is not None
                 _snapshot_source(source, stage_fd)
@@ -177,6 +196,7 @@ class EpubJobManager:
                 lock_fd=lock_fd,
                 process=process,
                 archive=archive,
+                tei_folder=tei_folder,
             )
             with self._lock:
                 self.jobs[job_id] = job
@@ -385,7 +405,11 @@ class EpubJobManager:
                             "outcome": "succeeded",
                             "outputs": [
                                 {
-                                    "kind": "corpus" if job.archive else "tf_bundle",
+                                    "kind": "tei_folder"
+                                    if job.tei_folder
+                                    else "corpus"
+                                    if job.archive
+                                    else "tf_bundle",
                                     "path": str(job.output),
                                 }
                             ],
