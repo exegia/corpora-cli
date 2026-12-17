@@ -985,3 +985,186 @@ def test_the_sidecar_exits_promptly_while_a_query_is_still_loading(tmp_path, mon
     sidecar.finish()
 
     assert time.monotonic() - started < 5
+
+
+def _archive_start(request_id: str, operation: str, source: Path, output: Path, **options):
+    request = _start(request_id, source, output, options=options)
+    request["operation"] = operation
+    return request
+
+
+def test_the_reviewed_route_publishes_a_tei_folder(tmp_path, monkeypatch):
+    # A worker double records its arguments and writes Core's TEI folder layout.
+    argv = tmp_path / "argv.json"
+    worker = _script(
+        tmp_path / "core-python",
+        f"""import json, sys
+from pathlib import Path
+open({str(argv)!r}, "w").write(json.dumps(sys.argv[1:]))
+folder = Path("tei-output")
+folder.mkdir()
+for name in ("text.xml", "report.json", "detection.json"):
+    (folder / name).write_text(name)
+print(json.dumps({{"type": "diagnostic", "severity": "warning", "code": "page_legibility",
+    "message": "Page 3: 73%.", "stage": "legibility", "page": 3,
+    "suggestion": "Rescan page 3."}}))
+print(json.dumps({{"type":"worker_result","outcome":"succeeded"}}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    sidecar = SidecarProcess(tmp_path, None)
+    assert {"source_to_tei", "tei_to_corpus"} <= set(sidecar.ready["capabilities"])
+    source = tmp_path / "notes.md"
+    source.write_text("A note")
+    output = tmp_path / "notes-tei"
+
+    sidecar.send(_archive_start("tei-1", "source_to_tei", source, output))
+    assert sidecar.receive()["type"] == "accepted"
+    events = _events_until_finished(sidecar)
+
+    diagnostic = next(event for event in events if event["type"] == "diagnostic")
+    assert (diagnostic["page"], diagnostic["stage"]) == (3, "legibility")
+    assert diagnostic["suggestion"] == "Rescan page 3."
+    assert events[-1]["outputs"] == [{"kind": "tei_folder", "path": str(output)}]
+    assert sorted(path.name for path in output.iterdir()) == [
+        "detection.json",
+        "report.json",
+        "text.xml",
+    ]
+    assert json.loads(argv.read_text())[-1] == "tei"
+    assert not list(tmp_path.glob(".corpora-sidecar-*"))
+    sidecar.finish()
+
+
+def test_the_reviewed_route_refuses_a_corpus_name_for_the_tei(tmp_path, monkeypatch):
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", sys.executable)
+    sidecar = SidecarProcess(tmp_path, None)
+    source = tmp_path / "notes.md"
+    source.write_text("A note")
+    sidecar.send(_archive_start("tei-1", "source_to_tei", source, tmp_path / "notes.corpus"))
+    assert sidecar.receive()["code"] == "invalid_output"
+    sidecar.finish()
+
+
+@pytest.mark.parametrize(
+    ("options", "name"),
+    [({}, "text.xml"), ({"expected_tei_sha256": "ABC"}, "text.xml"), ({"x": 1}, "text.xml")],
+)
+def test_building_a_corpus_needs_the_validated_tei_sha256(tmp_path, monkeypatch, options, name):
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", sys.executable)
+    sidecar = SidecarProcess(tmp_path, None)
+    folder = tmp_path / "tei"
+    folder.mkdir()
+    (folder / name).write_text("<TEI/>")
+    sidecar.send(
+        _archive_start("build-1", "tei_to_corpus", folder / name, tmp_path / "a.corpus", **options)
+    )
+    assert sidecar.receive()["code"] == "invalid_options"
+    sidecar.finish()
+
+
+def test_building_a_corpus_takes_only_the_text_of_a_tei_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", sys.executable)
+    sidecar = SidecarProcess(tmp_path, None)
+    source = tmp_path / "book.xml"
+    source.write_text("<TEI/>")
+    request = _archive_start(
+        "build-1", "tei_to_corpus", source, tmp_path / "a.corpus", expected_tei_sha256="0" * 64
+    )
+    sidecar.send(request)
+    assert sidecar.receive()["code"] == "invalid_input"
+    sidecar.finish()
+
+
+def test_a_refused_build_reports_its_code(tmp_path, monkeypatch):
+    argv = tmp_path / "argv.json"
+    worker = _script(
+        tmp_path / "core-python",
+        f"""import json, sys
+open({str(argv)!r}, "w").write(json.dumps(sys.argv[1:]))
+print(json.dumps({{"type":"worker_result","outcome":"failed","code":"tei_not_validated",
+    "message":"The TEI changed after it was validated."}}))
+sys.exit(1)
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    sidecar = SidecarProcess(tmp_path, None)
+    folder = tmp_path / "tei"
+    folder.mkdir()
+    (folder / "text.xml").write_text("<TEI/>")
+    sha = "a" * 64
+    sidecar.send(
+        _archive_start(
+            "build-1",
+            "tei_to_corpus",
+            folder / "text.xml",
+            tmp_path / "a.corpus",
+            expected_tei_sha256=sha,
+        )
+    )
+    assert sidecar.receive()["type"] == "accepted"
+    terminal = _run_to_finish(sidecar)
+    assert terminal["outcome"] == "failed"
+    assert terminal["error"]["code"] == "tei_not_validated"
+    assert json.loads(argv.read_text())[-2:] == ["build", sha]
+    assert not (tmp_path / "a.corpus").exists()
+    sidecar.finish()
+
+
+def test_the_worker_refuses_a_tei_that_changed_since_validation(tmp_path, monkeypatch):
+    import hashlib
+
+    from corpora_cli.sidecar.archive_worker import Job, RefusedError
+
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "text.xml").write_bytes(b"<TEI>edited</TEI>")
+    (folder / "report.json").write_text("{}")
+    monkeypatch.chdir(tmp_path)
+    validated = hashlib.sha256(b"<TEI>reviewed</TEI>").hexdigest()
+    with pytest.raises(RefusedError) as refused:
+        Job().run_build(folder / "text.xml", validated)
+    assert refused.value.code == "tei_not_validated"
+
+
+def test_a_pdf_report_becomes_gate_page_and_issue_diagnostics(capfd):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    findings: list[dict[str, Any]] = []
+    Job().forward_pdf_report(
+        {
+            "pages": 3,
+            "gate": {
+                "min_score": 0.95,
+                "score": 0.9374,
+                "passed": False,
+                "pages": [
+                    {"page": 1, "method": "text_layer", "score": 0.99},
+                    {"page": 3, "method": "text_layer", "score": 0.73},
+                ],
+                "diagnosis": ["Page 3: text layer agrees with page OCR at 73%. Compare it."],
+            },
+            "issues": [
+                {
+                    "code": "visual_semantics_unverified",
+                    "severity": "warning",
+                    "stage": "extraction",
+                    "page": 1,
+                    "message": "image on page 1",
+                    "suggestion": None,
+                }
+            ],
+        },
+        findings,
+    )
+    events = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    assert [(e["code"], e["severity"]) for e in events] == [
+        ("legibility_gate", "error"),
+        ("page_legibility", "warning"),
+        ("visual_semantics_unverified", "warning"),
+    ]
+    assert events[0]["message"].startswith("Legibility 93.74%: below the 95% gate")
+    assert events[1]["page"] == 3
+    assert events[1]["suggestion"].startswith("Page 3: text layer agrees")
+    assert "suggestion" not in events[2]
+    assert [f["code"] for f in findings] == ["page_legibility", "visual_semantics_unverified"]
