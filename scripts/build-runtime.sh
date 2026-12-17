@@ -80,7 +80,8 @@ printf '==> CLI and Core validator (Core Python)\n'
 requirements "$ROOT" "$WORK/cli.txt"
 requirements "$CORE/packages/corpus-validate" "$WORK/validate.txt"
 install -r "$WORK/cli.txt" -r "$WORK/validate.txt"
-install --no-deps "$ROOT" "$CORE/packages/corpus-validate"
+# corpus-validate imports tei-to-tf and to-tei, Core packages its export leaves out.
+install --no-deps "$ROOT" "$CORE/packages/corpus-validate" "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
 
 # Each converter keeps its own pins (Text-Fabric, Context-Fabric) in envs/<tool>.
 tool_env() {
@@ -90,7 +91,8 @@ tool_env() {
     install --target "$STAGE/envs/$tool" -r "$WORK/$tool.txt"
     install --target "$STAGE/envs/$tool" --no-deps "$CORE/packages/$tool" "$@"
 }
-tool_env epub-to-tf
+# epub-to-tf imports tei-to-tf and to-tei, Core packages its export leaves out.
+tool_env epub-to-tf "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
 # pdf-to-tf depends on tei-to-tf, so one environment serves both.
 tool_env pdf-to-tf "$CORE/packages/tei-to-tf"
 tool_env report-worker "$CORE/generated/python"
