@@ -40,11 +40,11 @@ exclude = [
     "src/corpora_cli/**/tests",
 ]
 
-# crates/corpora-core is a submodule of the private corpora-core repository.
+# crates/corpora-core and corpora-data are submodules of private repositories.
 # Hatchling would otherwise pack an initialised submodule into the source
-# distribution; its source must never ship from this public repository.
+# distribution; their source must never ship from this public repository.
 [tool.hatch.build.targets.sdist]
-exclude = ["/crates"]
+exclude = ["/crates", "/corpora-data"]
 
 [dependency-groups]
 dev = [
@@ -57,14 +57,15 @@ dev = [
 # Tests live beside the code they cover, in each package's `tests` directory.
 testpaths = ["src/corpora_cli"]
 # `target` is the Ratatui crate's Cargo build tree; `crates` holds the
-# corpora-core submodule, whose tests belong to that repository.
-norecursedirs = [".*", "target", "crates"]
+# corpora-core submodule and `corpora-data` the schema submodule, whose
+# tests belong to those repositories.
+norecursedirs = [".*", "target", "crates", "corpora-data"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
 src = ["src"]
-extend-exclude = ["crates"]
+extend-exclude = ["crates", "corpora-data"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B"]

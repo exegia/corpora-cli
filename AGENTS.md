@@ -24,6 +24,12 @@ from planned integrations.
   directory empty, on the fakes; outside contributors cannot clone it. To move the
   pin, check out the new `main` commit inside the submodule and commit the changed
   gitlink in its own PR.
+- `corpora-data` is a git submodule of the private `corpora-data`, pinned to a
+  commit of its `dev`. It carries the authoritative Postgres schema and
+  migrations the offline reference-linking port is checked against. The same
+  rules as `crates/corpora-core` apply: never copy its contents into tracked
+  files, logs, artifacts or the source distribution, everything must pass with
+  the submodule directory empty, and a pin move is its own PR.
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.
