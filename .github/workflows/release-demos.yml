@@ -38,7 +38,7 @@ jobs:
               env:
                   GIT_TOKEN: ${{ steps.core-token.outputs.token }}
               run: |
-                  git -c url."https://x-access-token:${GIT_TOKEN}@github.com/exegia/".insteadOf="https://github.com/exegia/" \
+                  git -c "url.https://x-access-token:${GIT_TOKEN}@github.com/exegia/.insteadOf=https://github.com/exegia/" \
                     submodule update --init corpora-ref
 
             - name: Check out the Core EPUB tools

@@ -36,7 +36,10 @@ from planned integrations.
   installed. For development, initialise the submodule and install it into the
   environment (`uv pip install ./corpora-ref`); the reference tests skip when it
   is absent, so the suite still passes with the submodule directory empty. A pin
-  move is its own PR.
+  move is its own PR. Each release attaches a wheel built from the committed pin
+  to the public GitHub release (see release.yml); when the Homebrew formula
+  returns, its corpora-ref resource points at that asset — corpora-ref itself is
+  never published to PyPI.
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.
