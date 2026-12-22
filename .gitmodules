@@ -2,3 +2,7 @@
 	path = crates/corpora-core
 	url = https://github.com/exegia/corpora-core.git
 	branch = main
+[submodule "corpora-data"]
+	path = corpora-data
+	url = https://github.com/exegia/corpora-data.git
+	branch = dev
