@@ -30,6 +30,13 @@ from planned integrations.
   rules as `crates/corpora-core` apply: never copy its contents into tracked
   files, logs, artifacts or the source distribution, everything must pass with
   the submodule directory empty, and a pin move is its own PR.
+- `corpora-ref` is a git submodule of the private `corpora-ref` (MIT), pinned to
+  a commit of its `main`. It is the reference-linking core: the `references`
+  commands import `corpora_ref` lazily and fail with guidance when it is not
+  installed. For development, initialise the submodule and install it into the
+  environment (`uv pip install ./corpora-ref`); the reference tests skip when it
+  is absent, so the suite still passes with the submodule directory empty. A pin
+  move is its own PR.
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.

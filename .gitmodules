@@ -6,3 +6,7 @@
 	path = corpora-data
 	url = https://github.com/exegia/corpora-data.git
 	branch = dev
+[submodule "corpora-ref"]
+	path = corpora-ref
+	url = https://github.com/exegia/corpora-ref.git
+	branch = main

@@ -1,7 +1,9 @@
 # The `corpora` CLI itself: a command-line and terminal-UI layer over
 # corpora-core. Conversion, validation and the Context-Fabric read views all
 # run core's own tools, found on PATH and never bundled here. Reference
-# linking comes from the independent corpora-linking package.
+# linking comes from corpora-ref, consumed as a pinned git submodule and
+# installed into the environment (`uv pip install ./corpora-ref`); the
+# references commands import it lazily and fail with guidance when absent.
 [project]
 name = "corpora-cli"
 description = "Command-line and terminal UI for corpora-core: convert, validate, browse and link"
@@ -11,7 +13,6 @@ requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "corpora-linking>=0.1.0,<0.2",
     "rich>=13.7",
     "typer>=0.26.8",
 ]
@@ -44,7 +45,7 @@ exclude = [
 # Hatchling would otherwise pack an initialised submodule into the source
 # distribution; their source must never ship from this public repository.
 [tool.hatch.build.targets.sdist]
-exclude = ["/crates", "/corpora-data"]
+exclude = ["/crates", "/corpora-data", "/corpora-ref"]
 
 [dependency-groups]
 dev = [
@@ -57,15 +58,16 @@ dev = [
 # Tests live beside the code they cover, in each package's `tests` directory.
 testpaths = ["src/corpora_cli"]
 # `target` is the Ratatui crate's Cargo build tree; `crates` holds the
-# corpora-core submodule and `corpora-data` the schema submodule, whose
+# corpora-core submodule, `corpora-data` the schema submodule and
+# `corpora-ref` the reference-linking submodule, whose
 # tests belong to those repositories.
-norecursedirs = [".*", "target", "crates", "corpora-data"]
+norecursedirs = [".*", "target", "crates", "corpora-data", "corpora-ref"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
 src = ["src"]
-extend-exclude = ["crates", "corpora-data"]
+extend-exclude = ["crates", "corpora-data", "corpora-ref"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B"]
