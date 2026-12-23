@@ -1,91 +1,65 @@
-"""Create a manual link using the released core; synthetic, offline evidence only."""
+"""Create a manual link using the pinned corpora-ref core; synthetic, offline evidence only."""
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 
-from corpora_linking import (
-    CatalogEntry,
-    Endpoint,
-    Provenance,
-    Reference,
-    SnapshotCatalog,
-    SnapshotResolver,
-    TextLocator,
-    TextSnapshot,
-)
+from corpora_ref import CtsUrn, Endpoint, LinkFailure, Reference, TextSnapshot, create, select
 
 
 def snapshot(work: str, text: str) -> TextSnapshot:
+    # The version part of the URN pins the immutable revision: here a content
+    # hash, so a changed text is a different revision, never the same one.
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
     return TextSnapshot(
-        endpoint=Endpoint(
-            work_id=work,
-            edition_id="demo-edition",
-            package_id="demo-package",
-            revision="sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            document_id="body.txt",
-        ),
+        urn=CtsUrn.from_string(f"urn:cts:demo:notes.{work}.sha-{digest}:"),
         stream_id="body",
         text=text,
     )
 
 
-def select(value: TextSnapshot, quote: str) -> Endpoint:
+def selected(value: TextSnapshot, quote: str) -> Endpoint:
     # A quotation alone is insufficient when it occurs more than once.
-    first = value.text.find(quote)
-    if not quote or first < 0 or value.text.find(quote, first + 1) >= 0:
-        raise ValueError("quote is missing or ambiguous; supply explicit selection bounds")
-    last = first + len(quote)
-    locator = TextLocator(
-        stream_id=value.stream_id,
-        start=first,
-        end=last,
-        exact=quote,
-        prefix=value.text[max(0, first - 24) : first],
-        suffix=value.text[last : last + 24],
-    )
-    return Endpoint.model_validate({**value.endpoint.model_dump(), "locators": [locator]})
+    endpoint = select(value, quote=quote)
+    if isinstance(endpoint, LinkFailure):
+        raise ValueError(endpoint.message)
+    return endpoint
 
 
 def create_demo(directory: Path) -> Reference:
     source = snapshot("reader-notes", "My note: Love your neighbor. This is my selection.")
     target = snapshot("demo-book", "Before. 😀 Love your neighbor as yourself. After.")
-    source_selection = select(source, "Love your neighbor.")
-    target_selection = select(target, "Love your neighbor as yourself.")
-    resolver = SnapshotResolver(
-        catalog=SnapshotCatalog(
-            entries=tuple(
-                CatalogEntry(work_id=value.endpoint.work_id, names=(value.endpoint.work_id,))
-                for value in (source, target)
-            )
-        ),
-        snapshots=(source, target),
-    )
-    for endpoint in (source_selection, target_selection):
-        result = resolver.resolve(endpoint)
-        if result.status != "resolved" or result.candidates != (endpoint,):
-            raise ValueError("selection could not be verified")
-    reference = Reference(
+    source_selection = selected(source, "Love your neighbor.")
+    target_selection = selected(target, "Love your neighbor as yourself.")
+    reference = create(
         source=source_selection,
         target=target_selection,
+        source_snapshot=source,
+        target_snapshot=target,
         relationship="core:related",
-        provenance=Provenance(origin="manual", agent_id="demo-reader", method="exact-selection"),
-        resolution="resolved",
+        creator="demo-reader",
+        method="exact-selection",
     )
+    if isinstance(reference, LinkFailure):
+        raise ValueError(reference.message)
+    stale = snapshot("demo-book", target.text + " Revised.")
     values = {
-        "source-snapshot": source,
-        "source": source_selection,
-        "target-snapshot": target,
-        "target": target_selection,
-        "reference": reference,
-        "stale-snapshot": snapshot("demo-book", target.text + " Revised."),
+        "source-snapshot": {"urn": str(source.urn), "stream_id": "body", "text": source.text},
+        "source": source_selection.to_dict(),
+        "target-snapshot": {"urn": str(target.urn), "stream_id": "body", "text": target.text},
+        "target": target_selection.to_dict(),
+        "reference": reference.to_dict(),
+        "stale-snapshot": {"urn": str(stale.urn), "stream_id": "body", "text": stale.text},
     }
     directory.mkdir(parents=True, exist_ok=True)
     # Refuse to replace an existing reference and its stable ID.
     if any((directory / f"{name}.json").exists() for name in values):
         raise ValueError("demo files already exist; choose a new output directory")
     for name, value in values.items():
-        (directory / f"{name}.json").write_text(value.model_dump_json(indent=2), encoding="utf-8")
+        (directory / f"{name}.json").write_text(
+            json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
     return reference
 
 

@@ -1,5 +1,14 @@
-"""Offline reference validation/retrieval; no database or publication authority."""
+"""Offline reference validation/retrieval; no database or publication authority.
 
+The core is `corpora_ref.linking` (the corpora-ref submodule): identity is a
+revision-pinned CTS URN and a snapshot is one named stream of text, built from
+a CEX corpus or supplied directly. The core returns typed failures; this layer
+maps them to the documented exit codes: a stale, missing or ambiguous
+selection is exit 1 with no stdout (nothing is relocated), malformed input is
+exit 2.
+"""
+
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -17,13 +26,14 @@ app = typer.Typer(
 
 def _core():
     try:
-        import corpora_linking
+        import corpora_ref
     except ImportError as exc:
         raise ui.fail(
-            "The reference-linking dependency is missing. "
-            "Reinstall corpora-cli or install corpora-linking>=0.1.0,<0.2."
+            "The reference-linking core is missing. Initialise the corpora-ref "
+            "submodule and install it (uv pip install ./corpora-ref), or "
+            "reinstall corpora-cli."
         ) from exc
-    return corpora_linking
+    return corpora_ref
 
 
 def _read(path: Path) -> bytes:
@@ -33,8 +43,7 @@ def _read(path: Path) -> bytes:
         raise ui.fail(f"cannot read input: {path}") from exc
 
 
-def _write(value, output: Path | None):
-    payload = value.model_dump_json()
+def _write(payload: str, output: Path | None):
     if output is None:
         typer.echo(payload)
         return
@@ -46,21 +55,39 @@ def _write(value, output: Path | None):
         raise ui.fail(f"cannot create {output}; existing files are never overwritten") from exc
 
 
-def _verify(core, selection, text):
-    if len(selection.locators) != 1 or not isinstance(selection.locators[0], core.TextLocator):
-        raise ui.fail("offline verification requires exactly one text locator")
-    resolver = core.SnapshotResolver(
-        catalog=core.SnapshotCatalog(
-            entries=(
-                core.CatalogEntry(work_id=text.endpoint.work_id, names=(text.endpoint.work_id,)),
-            )
-        ),
-        snapshots=(text,),
-    )
-    result = resolver.resolve(selection)
-    if result.status != "resolved" or result.candidates != (selection,):
+def _snapshot(core, path: Path):
+    try:
+        value = json.loads(_read(path))
+        return core.TextSnapshot(
+            urn=core.CtsUrn.from_string(value["urn"]),
+            stream_id=value["stream_id"],
+            text=value["text"],
+        )
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ui.fail("invalid snapshot JSON") from exc
+
+
+def _endpoint(core, path: Path):
+    try:
+        value = json.loads(_read(path))
+        if not isinstance(value, dict):
+            raise ValueError("an endpoint is a JSON object")
+        return core.Endpoint.from_dict(value)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ui.fail("invalid endpoint JSON") from exc
+
+
+def _stale(core, result):
+    """Exit 1 on a stale, missing or ambiguous selection; never relocate."""
+    if isinstance(result, (core.QuoteNotFound, core.AmbiguousQuote)):
+        ui.log("Quote is missing or ambiguous. Supply exact --start and --end bounds.")
+        raise typer.Exit(1)
+    if isinstance(result, core.StaleSelection):
         ui.log("Selection is stale, ambiguous or unavailable. Nothing was relocated.")
         raise typer.Exit(1)
+    if isinstance(result, core.LinkFailure):
+        raise ui.fail(result.message)
+    return result
 
 
 @app.command("select")
@@ -81,39 +108,9 @@ def select(
 ):
     """Select an exact passage in a pinned stream; ambiguous quotes fail."""
     core = _core()
-    try:
-        value = core.TextSnapshot.model_validate_json(_read(snapshot))
-    except ValueError as exc:
-        raise ui.fail("invalid snapshot JSON") from exc
-    if (start is None) != (end is None):
-        raise ui.fail("provide both --start and --end")
-    if start is None:
-        if not quote:
-            raise ui.fail("provide a nonempty --quote or explicit bounds")
-        start = value.text.find(quote)
-        if start < 0 or value.text.find(quote, start + 1) >= 0:
-            ui.log("Quote is missing or ambiguous. Supply exact --start and --end bounds.")
-            raise typer.Exit(1)
-        end = start + len(quote)
-    assert end is not None
-    if not 0 <= start < end <= len(value.text):
-        raise ui.fail("selection bounds must identify a nonempty range within the stream")
-    exact = value.text[start:end]
-    if quote is not None and quote != exact:
-        ui.log("Quote does not match the selected bounds. Nothing was relocated.")
-        raise typer.Exit(1)
-    locator = core.TextLocator(
-        stream_id=value.stream_id,
-        start=start,
-        end=end,
-        exact=exact,
-        prefix=value.text[max(0, start - 24) : start],
-        suffix=value.text[end : end + 24],
-        normalization="preserve",
-    )
-    endpoint = core.Endpoint.model_validate({**value.endpoint.model_dump(), "locators": [locator]})
-    _verify(core, endpoint, value)
-    _write(endpoint, output)
+    value = _snapshot(core, snapshot)
+    endpoint = _stale(core, core.select(value, quote=quote, start=start, end=end))
+    _write(json.dumps(endpoint.to_dict(), ensure_ascii=False), output)
 
 
 @app.command("create")
@@ -141,41 +138,22 @@ def create(
 ):
     """Create a stable-ID manual link; review stays pending and publication draft."""
     core = _core()
-    try:
-        origin = core.Endpoint.model_validate_json(_read(source))
-        destination = core.Endpoint.model_validate_json(_read(target))
-        origin_text = core.TextSnapshot.model_validate_json(_read(source_snapshot))
-        destination_text = (
-            core.TextSnapshot.model_validate_json(_read(target_snapshot))
-            if target_snapshot is not None
-            else None
-        )
-    except ValueError as exc:
-        raise ui.fail("invalid endpoint or snapshot JSON") from exc
-    _verify(core, origin, origin_text)
-    resolution = "unresolved"
-    if any(isinstance(locator, core.TextLocator) for locator in destination.locators):
-        if destination_text is None:
-            raise ui.fail("a text target requires --target-snapshot")
-        _verify(core, destination, destination_text)
-        resolution = "resolved"
-    elif destination_text is not None:
-        raise ui.fail("offline target snapshot verification requires a text selection")
-    try:
-        reference = core.Reference(
-            source=origin,
-            target=destination,
-            relationship=relationship,
-            provenance=core.Provenance(
-                origin="manual", agent_id=creator, method="cli:manual-link/v1"
+    reference = _stale(
+        core,
+        core.create(
+            source=_endpoint(core, source),
+            target=_endpoint(core, target),
+            source_snapshot=_snapshot(core, source_snapshot),
+            target_snapshot=(
+                _snapshot(core, target_snapshot) if target_snapshot is not None else None
             ),
-            resolution=resolution,
-        )
-    except ValueError as exc:
-        raise ui.fail("invalid creator or relationship") from exc
-    if resolution == "unresolved":
+            relationship=relationship,
+            creator=creator,
+        ),
+    )
+    if reference.resolution == "unresolved":
         ui.warn("Target retained as unresolved; exact passage or work identity is unverified.")
-    _write(reference, output)
+    _write(reference.to_json(), output)
 
 
 @app.command("check")
@@ -185,11 +163,10 @@ def check(reference: Annotated[Path, typer.Argument(help="Reference JSON file.")
     This checks the model, not whether a target exists or a reviewer approved it.
     """
     core = _core()
-    try:
-        value = core.Reference.model_validate_json(_read(reference))
-    except ValueError as exc:
-        raise ui.fail("invalid reference JSON or lifecycle fields") from exc
-    typer.echo(value.model_dump_json())
+    value = core.check(_read(reference).decode("utf-8", errors="replace"))
+    if isinstance(value, core.LinkFailure):
+        raise ui.fail("invalid reference JSON or lifecycle fields")
+    typer.echo(value.to_json())
 
 
 @app.command("retrieve")
@@ -198,16 +175,9 @@ def retrieve(
     snapshot: Annotated[Path, typer.Option("--snapshot", help="Trusted full text snapshot JSON.")],
 ):
     """Verify pinned identity, offsets, quote and context; print selected text JSON."""
-    import json
-
     core = _core()
-    try:
-        selection = core.Endpoint.model_validate_json(_read(endpoint))
-        text = core.TextSnapshot.model_validate_json(_read(snapshot))
-    except ValueError as exc:
-        raise ui.fail("invalid endpoint or snapshot JSON") from exc
-    _verify(core, selection, text)
-    locator = selection.locators[0]
-    assert isinstance(locator, core.TextLocator)  # _verify refused anything else
-    # The resolver requires stored text to already match its normalization policy.
-    typer.echo(json.dumps({"text": text.text[locator.start : locator.end]}, ensure_ascii=False))
+    text = _stale(
+        core,
+        core.retrieve(_endpoint(core, endpoint), _snapshot(core, snapshot)),
+    )
+    typer.echo(json.dumps({"text": text}, ensure_ascii=False))

@@ -21,15 +21,25 @@ jobs:
                   ref: ${{ github.sha }}
                   persist-credentials: false
 
-            # corpora-core is private, so its checkout needs the automation App.
+            # corpora-core and corpora-ref are private, so their checkouts
+            # need the automation App.
             - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
               id: core-token
               with:
                   app-id: ${{ secrets.AUTOMATION_APP_ID }}
                   private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
                   owner: exegia
-                  repositories: corpora-core
+                  repositories: corpora-core,corpora-ref
                   permission-contents: read
+
+            # The reference demo imports corpora_ref; initialise the submodule
+            # at its committed pin so the demo runs the same core as the CLI.
+            - name: Fetch the pinned corpora-ref
+              env:
+                  GIT_TOKEN: ${{ steps.core-token.outputs.token }}
+              run: |
+                  git -c "url.https://x-access-token:${GIT_TOKEN}@github.com/exegia/.insteadOf=https://github.com/exegia/" \
+                    submodule update --init corpora-ref
 
             - name: Check out the Core EPUB tools
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +54,7 @@ jobs:
               run: |
                   brew install uv vhs ttyd ffmpeg
                   uv sync --locked
+                  uv pip install ./corpora-ref
                   fonts="$HOME/Library/Fonts"
                   mkdir -p "$fonts"
                   curl --fail --location --retry 3 \
