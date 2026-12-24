@@ -83,6 +83,7 @@ except ImportError:  # pragma: no cover - older Typer with real Click
 from corpora_cli import ui
 from corpora_cli.conversion.formats import EXTENSION_FORMATS, ConvertFormat
 from corpora_cli.conversion.handoff import HandoffError, handoff, read_owner_job
+from corpora_cli.conversion.review import edit_app
 from corpora_cli.conversion.runner import run_converter
 from corpora_cli.conversion.runtime import (
     DEFAULT_MAX_SLOTS,
@@ -115,6 +116,7 @@ app = typer.Typer(
 )
 
 app.add_typer(references_app)
+app.add_typer(edit_app)
 sidecar_app = typer.Typer(name="sidecar", invoke_without_command=True)
 app.add_typer(sidecar_app, help="Run commands for client apps or serve protocol-v1 requests.")
 DEFAULT_API = "https://api.exegia.co"
