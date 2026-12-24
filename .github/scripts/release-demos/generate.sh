@@ -14,7 +14,8 @@ export CORPORA_DEMO_BIN="$root/.venv/bin"
 mkdir -p "$CORPORA_DEMO_DIR" "$CORPORA_DEMO_OUTPUT"
 
 cd "$root"
-uv sync --locked
+uv sync --locked --inexact
+if [[ -f corpora-ref/pyproject.toml ]]; then uv pip install ./corpora-ref; fi
 uv run python "$scripts/record.py"
 uv run --with pillow python "$scripts/record_reference_demo.py"
 uv run --with ebooklib python "$scripts/sample_epub.py" "$CORPORA_DEMO_DIR/field-guide.epub"
@@ -22,7 +23,7 @@ uv run --with ebooklib python "$scripts/sample_epub.py" "$CORPORA_DEMO_DIR/field
 cd "$CORPORA_DEMO_OUTPUT"
 vhs "$scripts/convert.tape"
 test -s "$CORPORA_DEMO_DIR/field-guide-tf/manifest.json"
-test -s "$CORPORA_DEMO_DIR/field-guide-tf/tf/otype.tf"
+test -s "$CORPORA_DEMO_DIR/field-guide-tf/tei-to-tf/tf/otype.tf"
 files=(corpora-{help,convert-help,sidecar-convert-help,validate,show}.svg
     corpora-{convert,references}.gif reference-demo.txt)
 for file in "${files[@]}"; do test -s "$file"; done

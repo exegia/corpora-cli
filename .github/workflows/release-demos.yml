@@ -32,47 +32,39 @@ jobs:
                   repositories: corpora-core,corpora-ref
                   permission-contents: read
 
-            # The reference demo imports corpora_ref; initialise the submodule
-            # at its committed pin so the demo runs the same core as the CLI.
-            - name: Fetch the pinned corpora-ref
+            - name: Fetch the pinned reference and conversion tools
               env:
                   GIT_TOKEN: ${{ steps.core-token.outputs.token }}
               run: |
                   git -c "url.https://x-access-token:${GIT_TOKEN}@github.com/exegia/.insteadOf=https://github.com/exegia/" \
-                    submodule update --init corpora-ref
-
-            - name: Check out the Core EPUB tools
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  repository: exegia/corpora-core
-                  ref: ce9a83caf27289067f3ec7dbc5185699b7b3032d # v2.1.0
-                  path: .demo-core
-                  token: ${{ steps.core-token.outputs.token }}
-                  persist-credentials: false
+                    submodule update --init corpora-ref crates/corpora-core
 
             - name: Install recording tools and typefaces
+              env:
+                  GH_TOKEN: ${{ github.token }}
               run: |
                   brew install uv vhs ttyd ffmpeg
-                  uv sync --locked
-                  uv pip install ./corpora-ref
                   fonts="$HOME/Library/Fonts"
                   mkdir -p "$fonts"
-                  curl --fail --location --retry 3 \
-                    'https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/googlesanscode/GoogleSansCode%5Bwght%5D.ttf' \
-                    --output "$RUNNER_TEMP/GoogleSansCode.ttf"
+                  # Google Sans Code variable font at google/fonts commit 1179807.
+                  gh api -H 'Accept: application/vnd.github.raw+json' \
+                    repos/google/fonts/git/blobs/4b63b009b1f32a2ad99b38790d1e8e87ae7d89df \
+                    > "$RUNNER_TEMP/GoogleSansCode.ttf"
                   uv run fonttools varLib.instancer "$RUNNER_TEMP/GoogleSansCode.ttf" wght=400 --update-name-table -o "$fonts/GoogleSansCode-Regular.ttf"
                   uv run fonttools varLib.instancer "$RUNNER_TEMP/GoogleSansCode.ttf" wght=500 --update-name-table -o "$fonts/GoogleSansCode-Medium.ttf"
 
             - name: Build Core tools
-              working-directory: .demo-core
+              working-directory: crates/corpora-core
               run: |
                   cargo build --locked --release -p corpora-convert --bin corpora-epub-check
+                  cargo build --locked --release -p corpora-core --features segment --bin corpora-segment
                   uv sync --locked --no-dev --project packages/epub-to-tf
 
             - name: Record and verify demos
               env:
-                  CORPORA_EPUB_CHECK_BIN: ${{ github.workspace }}/.demo-core/target/release/corpora-epub-check
-                  CORPORA_EPUB_TO_TF_BIN: ${{ github.workspace }}/.demo-core/packages/epub-to-tf/.venv/bin/epub-to-tf
+                  CORPORA_SEGMENT_BIN: ${{ github.workspace }}/crates/corpora-core/target/release/corpora-segment
+                  CORPORA_EPUB_CHECK_BIN: ${{ github.workspace }}/crates/corpora-core/target/release/corpora-epub-check
+                  CORPORA_EPUB_TO_TF_BIN: ${{ github.workspace }}/crates/corpora-core/packages/epub-to-tf/.venv/bin/epub-to-tf
               run: bash .github/scripts/release-demos/generate.sh "$RUNNER_TEMP/corpora-cli-demos.zip"
 
             - name: Attach demos to the published release

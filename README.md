@@ -168,9 +168,11 @@ leaves the directory empty, and the build and every test run on fakes. A
 private repository. With access, `make core` fetches the pinned commit and
 `make core-status` shows it.
 
-The GIFs on this page are recorded with [VHS](https://github.com/charmbracelet/vhs)
-from the tapes in `.github/scripts/readme-demos`. Run `generate.sh` there to
-record them again. Notes on the terminal app are in
+The Release demos workflow records the CLI against the pinned Core and
+reference tools. It attaches `corpora-cli-demos.zip` to the release. To record
+locally, run `make docs` with VHS, ttyd, ffmpeg, Google Sans Code (Regular and
+Medium), corpora-ref and the three EPUB tools available (`corpora-epub-check`,
+`epub-to-tf` and `corpora-segment`). Notes on the terminal app are in
 [its README](src/corpora_cli/tui/README.md).
 
 ## Thanks to
