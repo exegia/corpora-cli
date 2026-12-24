@@ -234,21 +234,24 @@ delete-branch: ## Delete a remote branch, tolerating one already gone (env: BRAN
 	  echo "$$BRANCH was already gone"; \
 	fi
 
-# Idempotent: a tag already released is skipped, not an error.
+# Reuse a draft only for this exact commit. Never replace a published release.
 #
 # Must run with the automation App's token, never GITHUB_TOKEN — the tags
 # ruleset ("Publishing") refuses creations from anything not on its bypass
 # list, and events raised by GITHUB_TOKEN would not start tag-triggered
 # workflows if any are ever added.
-tag-release: ## Tag HEAD as v<VERSION file> and publish the GitHub Release.
+tag-release: ## Prepare the draft for this commit before building release assets.
 	@set -eu; \
-	tag="v$$($(pkg_version))"; \
-	if gh api "repos/$(GH_REPO)/git/ref/tags/$$tag" >/dev/null 2>&1; then \
-	  echo "$$tag already exists — skipping"; exit 0; \
+	tag="v$$($(pkg_version))"; sha="$$(git rev-parse HEAD)"; \
+	if state="$$(gh release view "$$tag" --json isDraft,targetCommitish)"; then \
+	  echo "$$state" | jq -e --arg sha "$$sha" '.isDraft and .targetCommitish == $$sha' >/dev/null \
+	    || { echo "Refusing to replace published or unrelated release $$tag"; exit 1; }; \
+	  exit 0; \
 	fi; \
-	gh release create "$$tag" --target "$$(git rev-parse HEAD)" \
-	  --title "$$tag" --generate-notes; \
-	echo "released $$tag"
+	if git rev-parse --verify --quiet "refs/tags/$$tag" >/dev/null; then \
+	  echo "Refusing to reuse existing tag $$tag"; exit 1; \
+	fi; \
+	gh release create "$$tag" --draft --target "$$sha" --title "$$tag" --generate-notes
 
 # --- promotion (dev → next → release/v*) ------------------------------------
 

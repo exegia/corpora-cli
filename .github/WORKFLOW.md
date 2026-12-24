@@ -117,7 +117,7 @@ refresh without opening a PR.
 
 No direct pushes except the automation App's formula bumps (`bump.yml`);
 otherwise PRs only, from `release/vX.Y.Z`. Merging one creates the `vX.Y.Z`
-tag and GitHub Release, deletes the release branch, then opens PRs that merge
+draft release, builds the runtime and demos in parallel, publishes the tag and release, deletes the release branch, then opens PRs that merge
 `main` back into `next` and `dev` (picking up any formula bumps that landed in
 the meantime) and deletes leftover remote feature / `release/v*` heads.
 
@@ -136,7 +136,10 @@ state `brew install` serves.
 | `promote.yml`   | 22:00 UTC daily / manual             | bootstrap lanes, open `dev` → `next` PR, auto-merge |
 | `next.yml`      | push to `next`                       | cut/refresh `release/v*`                            |
 | `pr-merged.yml` | push to `release/v*`                 | upsert the draft release PR into `main`             |
-| `release.yml`   | PR merged into `main`                | tag, sync lanes, cleanup                            |
+| `release.yml`   | PR merged into `main`                | prepare draft, attach assets, publish, sync lanes, cleanup                            |
+| `core-pin.yml` | 18:20 UTC daily / manual | propose one gitlink-only PR from Core main to CLI dev |
+| `release-runtime.yml` | called by Release / manual | attach the runtime and checksum before publication |
+| `release-demos.yml` | called by Release | attach the verified demo ZIP to the draft |
 | `matrix.yml`    | push to `next` / `release/v*`, weekly | current + previous macOS coverage                  |
 | `bump.yml`      | `repository_dispatch` / manual       | bump `Formula/cli.rb` to a corpora-cli release tag |
 | `automerge.yml` | Dependabot PR                        | enables auto-merge                                  |
@@ -221,8 +224,14 @@ make rulesets-diff                 # rulesets GitHub actually has
 make rulesets-apply                # push .github/rulesets/*.json
 ```
 
-`make tag-release` is idempotent — a tag already released is skipped, not an
-error.
+`make tag-release` prepares a draft at the release merge commit. The app publishes
+only after the reference wheel, runtime, checksum and demos have uploaded.
+For a failed build, rerun the failed jobs on that workflow run. The draft can be
+reused only for the same commit. A published release cannot be replaced.
+
+**Update Core pin** reads the SHA of Core `main` with a separate read-only token.
+It opens a PR against `dev` only if the gitlink changed and no automated pin PR
+is open. Review and merge it separately. No private checkout is needed for this step.
 
 Everything is parameterised on `TRUNK`, so a one-off against a different trunk
 is `make pr-guard TRUNK=some-branch ...`.
