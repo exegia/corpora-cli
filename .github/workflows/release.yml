@@ -125,15 +125,21 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          gh release view "$TAG" --json isDraft,targetCommitish,assets |
-            jq -e --arg sha "$(git rev-parse HEAD)" '
-              .isDraft and .targetCommitish == $sha and
+          sha=$(git rev-parse HEAD)
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish,assets)
+          jq -e --arg sha "$sha" '
+              .targetCommitish == $sha and
               ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] |
                 index("corpora-runtime-macos-aarch64.tar.gz") != null and
                 index("corpora-runtime-macos-aarch64.tar.gz.sha256") != null and
                 index("corpora-cli-demos.zip") != null and
-                any(startswith("corpora_ref-") and endswith(".whl")))'
-          gh release edit "$TAG" --draft=false
+                any(startswith("corpora_ref-") and endswith(".whl")))' <<< "$state"
+          if jq -e '.isDraft' <<< "$state"; then
+            gh release edit "$TAG" --draft=false
+          else
+            # A retry after publication must still run dispatch and lane cleanup.
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$sha"
+          fi
 
       - name: Request formula update for the released CLI
         env:
