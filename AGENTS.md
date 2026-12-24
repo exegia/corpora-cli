@@ -24,6 +24,22 @@ from planned integrations.
   directory empty, on the fakes; outside contributors cannot clone it. To move the
   pin, check out the new `main` commit inside the submodule and commit the changed
   gitlink in its own PR.
+- `corpora-data` is a git submodule of the private `corpora-data`, pinned to a
+  commit of its `dev`. It carries the authoritative Postgres schema and
+  migrations the offline reference-linking port is checked against. The same
+  rules as `crates/corpora-core` apply: never copy its contents into tracked
+  files, logs, artifacts or the source distribution, everything must pass with
+  the submodule directory empty, and a pin move is its own PR.
+- `corpora-ref` is a git submodule of the private `corpora-ref` (MIT), pinned to
+  a commit of its `main`. It is the reference-linking core: the `references`
+  commands import `corpora_ref` lazily and fail with guidance when it is not
+  installed. For development, initialise the submodule and install it into the
+  environment (`uv pip install ./corpora-ref`); the reference tests skip when it
+  is absent, so the suite still passes with the submodule directory empty. A pin
+  move is its own PR. Each release attaches a wheel built from the committed pin
+  to the public GitHub release (see release.yml); when the Homebrew formula
+  returns, its corpora-ref resource points at that asset — corpora-ref itself is
+  never published to PyPI.
 - Work on a feature branch based on `dev`; do not commit directly to a release
   branch. Multiple feature branches are allowed only for related stacked PRs.
   Merge the current feature before starting an unrelated feature.

@@ -53,6 +53,36 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: make tag-release
 
+      # The future formula installs corpora-ref from this wheel: corpora-ref
+      # is private and unversioned (consumers pin a commit), so each release
+      # attaches a wheel built from the submodule's committed pin to the
+      # public release, where a formula resource can fetch it.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: ref-token
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: exegia
+          repositories: corpora-ref
+          permission-contents: read
+
+      - name: Attach the pinned corpora-ref wheel to the release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_TOKEN: ${{ steps.ref-token.outputs.token }}
+        run: |
+          # Until the submodule reaches main there is nothing to build.
+          if ! git config -f .gitmodules submodule.corpora-ref.path >/dev/null 2>&1; then
+            echo "No corpora-ref submodule on main; skipping the wheel."
+            exit 0
+          fi
+          git -c "url.https://x-access-token:${GIT_TOKEN}@github.com/exegia/.insteadOf=https://github.com/exegia/" \
+            submodule update --init corpora-ref
+          python3 -m pip install --quiet build
+          python3 -m build --wheel --outdir "$RUNNER_TEMP/ref-dist" corpora-ref
+          gh release upload "v$(make -s pkg-version)" "$RUNNER_TEMP"/ref-dist/*.whl --clobber
+
       - name: Request formula update for the released CLI
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

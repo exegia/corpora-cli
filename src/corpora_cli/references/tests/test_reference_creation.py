@@ -1,8 +1,17 @@
+"""Select and create over corpora-ref's URN-pinned JSON shapes.
+
+These tests need the corpora-ref submodule installed into the environment
+(`uv pip install ./corpora-ref`); they skip when it is absent so the suite
+still passes with the submodule directory empty.
+"""
+
 import json
 
 import pytest
 
 from corpora_cli import cli
+
+pytest.importorskip("corpora_ref")
 
 
 def command(args):
@@ -13,17 +22,9 @@ def command(args):
 
 
 def snapshot(tmp_path, name, text):
-    from corpora_linking import Endpoint, TextSnapshot
-
-    value = TextSnapshot(
-        endpoint=Endpoint(
-            work_id=name, edition_id="e", package_id=name, revision="r1", document_id="d"
-        ),
-        stream_id="body",
-        text=text,
-    )
+    value = {"urn": f"urn:cts:demo:group.{name}.r1:", "stream_id": "body", "text": text}
     path = tmp_path / f"{name}-snapshot.json"
-    path.write_text(value.model_dump_json(), encoding="utf-8")
+    path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     return path
 
 
@@ -75,7 +76,7 @@ def test_create_cross_work_link_check_and_retrieve(tmp_path, capsys):
         == 0
     )
     reference = json.loads(output.read_text(encoding="utf-8"))
-    assert reference["source"]["work_id"] != reference["target"]["work_id"]
+    assert reference["source"]["urn"] != reference["target"]["urn"]
     assert reference["resolution"] == "resolved"
     assert reference["review"] == "pending" and reference["publication"] == "draft"
     assert reference["provenance"]["origin"] == "manual"
@@ -132,9 +133,9 @@ def test_stale_target_does_not_create_reference(tmp_path, capsys):
     path = snapshot(tmp_path, "book", "Selected words.")
     endpoint = selected(tmp_path, path, "target", "Selected words.")
     changed = json.loads(path.read_text(encoding="utf-8"))
-    changed["endpoint"]["revision"] = "r2"
+    changed["urn"] = changed["urn"].replace(".r1:", ".r2:")
     stale = tmp_path / "stale.json"
-    stale.write_text(json.dumps(changed))
+    stale.write_text(json.dumps(changed, ensure_ascii=False))
     output = tmp_path / "reference.json"
     capsys.readouterr()
     assert (
@@ -165,7 +166,7 @@ def test_work_target_preserved_unresolved(tmp_path, capsys):
     path = snapshot(tmp_path, "notes", "Selected sentence.")
     source = selected(tmp_path, path, "source", "Selected sentence.")
     target = tmp_path / "work.json"
-    target.write_text('{"work_id":"another-work"}')
+    target.write_text('{"urn": "urn:cts:demo:group.another:"}')
     capsys.readouterr()
     assert (
         command(
@@ -185,7 +186,7 @@ def test_work_target_preserved_unresolved(tmp_path, capsys):
         == 0
     )
     reference = json.loads(capsys.readouterr().out)
-    assert reference["target"]["work_id"] == "another-work"
+    assert reference["target"]["urn"] == "urn:cts:demo:group.another:"
     assert reference["target"]["locators"] == []
     assert reference["resolution"] == "unresolved"
 
