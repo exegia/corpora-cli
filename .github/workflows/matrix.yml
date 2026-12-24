@@ -2,7 +2,7 @@
 #
 # `check` in pr.yml is deliberately a single job on one runner: it is a
 # required status check on main, and a matrixed job reports contexts like
-# "test (macos-14)" rather than the plain "check" the ruleset names, which
+# "test (macos-15)" rather than the plain "check" the ruleset names, which
 # would leave every PR unmergeable. This workflow keeps the breadth — the
 # current and previous macOS images (macOS only: the tap targets Homebrew on
 # macOS, and Windows has no Homebrew at all) — where it does not collide with
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ macos-latest, macos-14 ]
+        os: [ macos-latest, macos-15 ]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
