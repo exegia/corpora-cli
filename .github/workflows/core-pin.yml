@@ -1,0 +1,65 @@
+name: Update Core pin
+on:
+  schedule:
+    - cron: '20 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-pin
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: core
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: exegia
+          repositories: corpora-core
+          permission-contents: read
+
+      - name: Read the Core main commit
+        id: head
+        env:
+          GH_TOKEN: ${{ steps.core.outputs.token }}
+        run: |
+          sha=$(gh api repos/exegia/corpora-core/git/ref/heads/main --jq .object.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        id: cli
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          token: ${{ steps.cli.outputs.token }}
+
+      - name: Propose only the new gitlink
+        env:
+          GH_TOKEN: ${{ steps.cli.outputs.token }}
+          SHA: ${{ steps.head.outputs.sha }}
+        run: |
+          current=$(git rev-parse HEAD:crates/corpora-core)
+          if [ "$current" = "$SHA" ]; then exit 0; fi
+          open=$(gh pr list --base dev --state open --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("chore/core-pin-"))] | length')
+          if [ "$open" != 0 ]; then echo "Core pin already in review"; exit 0; fi
+          branch="chore/core-pin-${SHA:0:12}"
+          git switch -c "$branch"
+          git update-index --cacheinfo "160000,$SHA,crates/corpora-core"
+          git config user.name 'corpora-automation[bot]'
+          git config user.email 'corpora-automation[bot]@users.noreply.github.com'
+          git commit -m "chore(core): update pin to ${SHA:0:12}"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base dev --head "$branch" --title "chore(core): update pin to ${SHA:0:12}" \
+            --body "Update only the Core gitlink from $current to $SHA. Verify the pinned integration tests before merging."
