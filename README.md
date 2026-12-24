@@ -153,6 +153,11 @@ Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 If a tool is missing, the command says which and exits with code 2.
 For EPUB and TEI, `--max-slots` limits the number of words (word slots).
 
+`schema` and `reconcile` use Core’s optional `source-reconcile` package.
+The desktop runtime includes it. In a development checkout with Core access,
+run `make core` and `uv pip install ./crates/corpora-core/packages/source-reconcile`.
+Regenerate older EPUB schemas before comparing character slots.
+
 ## Develop
 
 ```bash

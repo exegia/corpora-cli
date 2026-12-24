@@ -87,10 +87,17 @@ jobs:
       # corpora-core is private. Fork and Dependabot PRs get no secrets, so the
       # action skips the fetch for them and the job still passes.
       - name: Fetch the pinned corpora-core
+        id: core
         uses: ./.github/actions/core-submodule
         with:
           app-id: ${{ secrets.AUTOMATION_APP_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Compare CLI fixtures with pinned Core
+        if: steps.core.outputs.fetched == 'true'
+        run: |
+          uv run --locked --with ./crates/corpora-core/packages/source-reconcile \
+            python -m pytest -q --tb=no src/corpora_cli/reconcile/tests
 
   review:
     name: review
