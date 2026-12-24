@@ -32,6 +32,8 @@ done
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/corpora-smoke.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 printf '# Notes\n\nA first line.\nA second line.\n' > "$WORK/notes.md"
+bare "$BUNDLE/bin/corpora" schema "$WORK/notes.md" -o "$WORK/notes.json" >/dev/null
+test -s "$WORK/notes.json"
 bare TMPDIR="$WORK" "$BUNDLE/python/bin/python3.13" -I "$(dirname "$0")/smoke_runtime.py" \
     "$BUNDLE/bin/corpora" "$WORK/notes.md" "$WORK/notes.corpus"
 printf 'smoke-runtime: full checks passed\n'
