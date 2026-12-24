@@ -81,7 +81,7 @@ requirements "$ROOT" "$WORK/cli.txt"
 requirements "$CORE/packages/corpus-validate" "$WORK/validate.txt"
 install -r "$WORK/cli.txt" -r "$WORK/validate.txt"
 # corpus-validate imports tei-to-tf and to-tei, Core packages its export leaves out.
-install --no-deps "$ROOT" "$CORE/packages/corpus-validate" "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
+install --no-deps "$ROOT" "$CORE/packages/source-reconcile" "$CORE/packages/corpus-validate" "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
 
 # Each converter keeps its own pins (Text-Fabric, Context-Fabric) in envs/<tool>.
 tool_env() {
@@ -136,7 +136,7 @@ printf '==> Bytecode\n'
 "$PY" -I -m compileall -q -f -j 0 --invalidation-mode unchecked-hash \
     "$STAGE/python/lib" "$STAGE/envs" >/dev/null
 # Core's packages ship as bytecode only (#175: its source stays private).
-for package in corpus_validate epub_to_tf tei_to_tf pdf_to_tf corpora_report_worker corpora_schema_types; do
+for package in corpora_reconcile corpus_validate epub_to_tf tei_to_tf pdf_to_tf corpora_report_worker corpora_schema_types; do
     find "$STAGE/python/lib" "$STAGE/envs" -type d -name "$package" -not -path '*/__pycache__/*' |
         while IFS= read -r directory; do
             "$PY" -I -m compileall -q -f -b --invalidation-mode unchecked-hash "$directory" >/dev/null
