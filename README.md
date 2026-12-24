@@ -158,6 +158,33 @@ The desktop runtime includes it. In a development checkout with Core access,
 run `make core` and `uv pip install ./crates/corpora-core/packages/source-reconcile`.
 Regenerate older EPUB schemas before comparing character slots.
 
+## Edit a local source and publish a new version
+
+Use the runtime bundle or configure Core’s validator, segmenter, report worker
+and the converters for your source. The CLI uses the same `source_to_tei` and
+`tei_to_corpus` jobs as the desktop sidecar.
+
+```bash
+corpora edit prepare notes.md -o review
+# Edit review/text.xml. Keep report.json and detection.json beside it.
+corpora edit build review -o revised.corpus
+```
+
+Both commands require new destinations. The original and the review folder
+stay on disk. To append to an existing corpus, set `CORPORA_USER_TOKEN` in
+your environment. Use the corpus UUID, metadata revision, sequence and commit
+you recorded before editing. A stale version returns a conflict.
+
+```bash
+corpora edit publish revised.corpus --corpus-id "$CORPUS_ID" \
+  --revision "$REVISION" --sequence "$SEQUENCE" --parent "$COMMIT_SHA"
+```
+
+The CLI validates the exact snapshot before requesting a signed upload
+(up to 200,000,000 bytes). Success prints a JSON receipt. Check the operation
+ID on stderr before retrying an uncertain result. Use `--operation-id` only
+to retry the same bytes and parent.
+
 ## Develop
 
 ```bash
