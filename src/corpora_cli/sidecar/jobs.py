@@ -487,6 +487,33 @@ def run_epub_conversion(
         repair,
         max_slots,
     )
+    return _wait_for_job(manager, accepted, on_event)
+
+
+def run_review_job(
+    source: Path,
+    output: Path,
+    on_event: Callable[[dict], None],
+    *,
+    expected_sha256: str | None = None,
+) -> dict:
+    """Use the same staged publication and cancellation path as protocol v1."""
+    manager = EpubJobManager()
+    accepted = manager.start(
+        "review",
+        str(source.absolute()),
+        str(output.absolute()),
+        False,
+        archive=True,
+        operation="tei_to_corpus" if expected_sha256 is not None else "source_to_tei",
+        expected_tei_sha256=expected_sha256,
+    )
+    return _wait_for_job(manager, accepted, on_event)
+
+
+def _wait_for_job(
+    manager: EpubJobManager, accepted: dict, on_event: Callable[[dict], None]
+) -> dict:
     try:
         event = {"type": "accepted", **accepted}
         while True:
