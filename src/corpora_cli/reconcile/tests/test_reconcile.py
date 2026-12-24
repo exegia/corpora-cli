@@ -18,6 +18,8 @@ import pytest
 
 from corpora_cli import cli
 
+pytest.importorskip("corpora_reconcile")
+
 TWOLEVEL_MD = """\
 # Part One
 
@@ -110,6 +112,7 @@ class TestSchema:
         captured = capsys.readouterr()
         assert captured.out.strip() == str(out)
         schema = json.loads(out.read_text())
+        assert schema["schema_version"] == 1
         assert schema["levels"] == ["h1", "h2"]
         assert schema["unit_counts"] == {"h1": 2, "h2": 3}
         # The alignment key: every unit carries its opening word shingle.
@@ -337,3 +340,24 @@ class TestLevelMapping:
         with pytest.raises(SystemExit) as excinfo:
             cli.main(["reconcile", str(good), "--schema", str(tmp_path / "nope.json")])
         assert "corpora schema" in _usage_error(excinfo, capsys)
+
+
+def test_invalid_schema_is_a_cli_error(two_level, capsys):
+    schema, good, _ = two_level
+    schema.write_text("{")
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["reconcile", str(good), "--schema", str(schema), "--yes"])
+    assert "Expecting" in capsys.readouterr().err
+
+
+def test_core_report_contract(two_level, tmp_path):
+    schema, good, _ = two_level
+    report = tmp_path / "report.json"
+    assert (
+        cli.main(["reconcile", str(good), "--schema", str(schema), "--yes", "--json", str(report)])
+        == 0
+    )
+    result = json.loads(report.read_text())
+    assert result["report_version"] == 1
+    assert result["status"] == "clean"
+    assert result["slot_type"] == "word"

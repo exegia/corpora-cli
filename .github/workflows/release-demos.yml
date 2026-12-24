@@ -1,14 +1,17 @@
 name: Release demos
 
 on:
-    release:
-        types: [published]
+    workflow_call:
+        inputs:
+            tag:
+                type: string
+                required: true
 
 permissions:
     contents: write
 
 concurrency:
-    group: release-demos-${{ github.event.release.id }}
+    group: release-demos-${{ inputs.tag }}
     cancel-in-progress: false
 
 jobs:
@@ -18,7 +21,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ github.sha }}
+                  ref: ${{ github.event.pull_request.merge_commit_sha }}
                   persist-credentials: false
 
             # corpora-core and corpora-ref are private, so their checkouts
@@ -67,8 +70,8 @@ jobs:
                   CORPORA_EPUB_TO_TF_BIN: ${{ github.workspace }}/crates/corpora-core/packages/epub-to-tf/.venv/bin/epub-to-tf
               run: bash .github/scripts/release-demos/generate.sh "$RUNNER_TEMP/corpora-cli-demos.zip"
 
-            - name: Attach demos to the published release
+            - name: Attach demos to the draft
               env:
                   GH_TOKEN: ${{ github.token }}
-                  RELEASE_TAG: ${{ github.event.release.tag_name }}
+                  RELEASE_TAG: ${{ inputs.tag }}
               run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/corpora-cli-demos.zip" --clobber

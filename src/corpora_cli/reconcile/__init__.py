@@ -1,11 +1,18 @@
-"""Reconcile a converted corpus against the source document it came from.
+"""Load Core's optional source comparison package only for commands that use it."""
 
-Stdlib-only (no corpora-py imports): the reconciler must read a corpus as it
-sits on disk and stay usable on archives the heavy loaders cannot open. See
-`engine` for the alignment machinery, `docschema` for reference extraction,
-and `tfcorpus` for the lenient .tf reader they share.
-"""
+from corpora_cli import ui
 
-from corpora_cli.reconcile.engine import MappingError, Options, Result, format_evidence, run
 
-__all__ = ["MappingError", "Options", "Result", "format_evidence", "run"]
+def source_reconcile():
+    try:
+        import corpora_reconcile
+        import corpora_reconcile.docschema
+    except ModuleNotFoundError as exc:
+        if exc.name != "corpora_reconcile":
+            raise
+        raise ui.fail(
+            "Install Core's source-reconcile package in the CLI environment "
+            "or use the Corpora runtime bundle. In a developer checkout, run "
+            "make core and uv pip install ./crates/corpora-core/packages/source-reconcile."
+        ) from exc
+    return corpora_reconcile

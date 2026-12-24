@@ -1,10 +1,9 @@
-# A release PR landed on main: tag it, then sync `next` and `dev`.
+# A release PR landed on main: prepare the draft, publish, then sync `next` and `dev`.
 #
 # Nothing is re-tested here — the exact tree being released already passed
 # `check` on the release PR.
 #
-# The automation App token satisfies the publishing ruleset and allows the
-# published release to trigger the Release demos workflow.
+# The automation App token satisfies the publishing ruleset.
 #
 # The dispatch is the bootstrap: it creates `dev` and `next` without a
 # preceding tag. The next versioned release is cut by **Promote to next**,
@@ -25,8 +24,10 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: release
+  prepare:
+    name: prepare
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
     if: >-
       github.event_name == 'pull_request'
       && github.event.pull_request.merged == true
@@ -42,16 +43,19 @@ jobs:
       # Full history: `gh release --generate-notes` needs the preceding tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
           fetch-tags: true
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Tag and release
+      - name: Prepare release draft
+        id: draft
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-        run: make tag-release
+        run: |
+          make tag-release
+          echo "tag=v$(make -s pkg-version)" >> "$GITHUB_OUTPUT"
 
       # The future formula installs corpora-ref from this wheel: corpora-ref
       # is private and unversioned (consumers pin a commit), so each release
@@ -82,6 +86,60 @@ jobs:
           python3 -m pip install --quiet build
           python3 -m build --wheel --outdir "$RUNNER_TEMP/ref-dist" corpora-ref
           gh release upload "v$(make -s pkg-version)" "$RUNNER_TEMP"/ref-dist/*.whl --clobber
+
+  runtime:
+    needs: prepare
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-runtime.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit
+
+  demos:
+    needs: prepare
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-demos.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit
+
+  release:
+    needs: [prepare, runtime, demos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        id: app-token
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Publish the complete draft
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish,assets)
+          jq -e --arg sha "$sha" '
+              .targetCommitish == $sha and
+              ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] |
+                index("corpora-runtime-macos-aarch64.tar.gz") != null and
+                index("corpora-runtime-macos-aarch64.tar.gz.sha256") != null and
+                index("corpora-cli-demos.zip") != null and
+                any(startswith("corpora_ref-") and endswith(".whl")))' <<< "$state"
+          if jq -e '.isDraft' <<< "$state"; then
+            gh release edit "$TAG" --draft=false
+          else
+            # A retry after publication must still run dispatch and lane cleanup.
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$sha"
+          fi
 
       - name: Request formula update for the released CLI
         env:

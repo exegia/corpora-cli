@@ -170,7 +170,7 @@ _PDF_GATED = 3
 
 
 class SchemaFormat(StrEnum):
-    """Reference formats `corpora_cli.reconcile.docschema` can extract."""
+    """Reference formats `corpora_reconcile.docschema` can extract."""
 
     AUTO = "auto"
     EPUB = "epub"
@@ -887,9 +887,8 @@ def tui() -> None:
 # ── schema / reconcile ───────────────────────────────────────────────────────
 # Source-fidelity checks (issue #41): `schema` extracts a reference schema
 # from the original document, `reconcile` aligns it with a converted
-# archive's Text-Fabric sections. Both are stdlib-only
-# (`corpora_cli.reconcile`) so they work on archives the heavy loaders
-# cannot open.
+# archive's Text-Fabric sections. Core owns both comparisons. The CLI
+# locates the dataset, prompts for a mapping and presents the report.
 
 
 @app.command(
@@ -931,7 +930,7 @@ def schema(
 ) -> None:
     from xml.etree import ElementTree
 
-    from corpora_cli.reconcile import docschema
+    from corpora_cli.reconcile import source_reconcile
 
     document = document.expanduser()
     if not document.is_file():
@@ -940,6 +939,7 @@ def schema(
     if target.exists() and not force:
         raise ui.fail(f"{target} already exists — pass --force to overwrite.")
 
+    docschema = source_reconcile().docschema
     level_names = [part.strip() for part in levels.split(",") if part.strip()]
     try:
         extracted = docschema.extract(str(document), schema_format.value, level_names)
@@ -1076,7 +1076,7 @@ def reconcile(
         bool, typer.Option("--quiet", "-q", help="Suppress the report on stdout.")
     ] = False,
 ) -> None:
-    from corpora_cli import reconcile as reconcile_mod
+    from corpora_cli.reconcile import source_reconcile
 
     corpus = corpus.expanduser()
     if not corpus.exists():
@@ -1086,6 +1086,8 @@ def reconcile(
         raise ui.fail(
             f"schema file not found: {schema_file} — create it with `corpora schema <document>`."
         )
+
+    reconcile_mod = source_reconcile()
 
     def confirm(rows: list[dict], unmapped_ref: list[str], unmapped_cor: list[str]) -> bool:
         ui.info("Inferred level mapping:")
@@ -1123,7 +1125,12 @@ def reconcile(
         )
         try:
             result = reconcile_mod.run(options, confirm)
-        except reconcile_mod.MappingError as exc:
+        except (
+            reconcile_mod.MappingError,
+            reconcile_mod.UnsupportedComparison,
+            json.JSONDecodeError,
+            OSError,
+        ) as exc:
             raise ui.fail(str(exc)) from exc
 
     if not quiet:

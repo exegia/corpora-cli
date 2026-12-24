@@ -153,6 +153,11 @@ Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 If a tool is missing, the command says which and exits with code 2.
 For EPUB and TEI, `--max-slots` limits the number of words (word slots).
 
+`schema` and `reconcile` use Core’s optional `source-reconcile` package.
+The desktop runtime includes it. In a development checkout with Core access,
+run `make core` and `uv pip install ./crates/corpora-core/packages/source-reconcile`.
+Regenerate older EPUB schemas before comparing character slots.
+
 ## Develop
 
 ```bash
@@ -169,7 +174,8 @@ private repository. With access, `make core` fetches the pinned commit and
 `make core-status` shows it.
 
 The Release demos workflow records the CLI against the pinned Core and
-reference tools. It attaches `corpora-cli-demos.zip` to the release. To record
+reference tools. The release stays in draft until `corpora-cli-demos.zip`, the runtime, its checksum
+and the reference wheel are attached. To record
 locally, run `make docs` with VHS, ttyd, ffmpeg, Google Sans Code (Regular and
 Medium), corpora-ref and the three EPUB tools available (`corpora-epub-check`,
 `epub-to-tf` and `corpora-segment`). Notes on the terminal app are in
