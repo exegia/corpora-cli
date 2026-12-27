@@ -59,8 +59,9 @@ jobs:
           echo "::error::The bundle needs crates/corpora-core; the automation App could not fetch it."
           exit 1
 
-      - name: Install uv
-        run: brew install uv
+      # Tesseract and Poppler let the smoke test convert a PDF too.
+      - name: Install uv, Tesseract and Poppler
+        run: brew install uv tesseract poppler
 
       - name: Build and smoke-test the bundle
         run: scripts/build-runtime.sh "$RUNNER_TEMP/runtime"

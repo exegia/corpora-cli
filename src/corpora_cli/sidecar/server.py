@@ -12,14 +12,19 @@ from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS
 
 from .browser import CorpusBrowser
 from .framing import MAX_FRAME_BYTES, PROTOCOL, _encode
-from .jobs import EpubJobManager
+from .jobs import ARCHIVE_OPERATIONS, DOCUMENT_TYPES, EpubJobManager
 from .models import JobError
 
 REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
 SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
-# Operations the local archive worker runs: one source straight to a corpus, or the
-# reviewed route, source to TEI folder, then the validated TEI to a corpus.
-ARCHIVE_OPERATIONS = ("source_to_corpus", "source_to_tei", "tei_to_corpus")
+# The options each operation takes.
+OPTIONS = {
+    "epub_to_tf": {"repair", "max_slots"},
+    "detect": set(),
+    "source_to_corpus": {"document_type"},
+    "source_to_tei": {"document_type"},
+    "tei_to_corpus": {"expected_tei_sha256"},
+}
 
 
 class ProtocolViolationError(Exception):
@@ -108,7 +113,7 @@ def _handle_request(
             )
             operation = message.get("operation")
             archive = operation in ARCHIVE_OPERATIONS
-            if not archive and operation != "epub_to_tf":
+            if not isinstance(operation, str) or operation not in OPTIONS:
                 raise JobError(
                     "unsupported_operation", "This sidecar does not support that operation."
                 )
@@ -119,18 +124,15 @@ def _handle_request(
                 raise JobError(
                     "invalid_input", "Input must contain only an absolute local file path."
                 )
-            if not isinstance(output, dict) or set(output) != {"path"}:
+            if operation == "detect":
+                if output is not None:
+                    raise JobError("invalid_output", "detect writes nothing; send no output.")
+                output = {}
+            elif not isinstance(output, dict) or set(output) != {"path"}:
                 raise JobError(
                     "invalid_output", "Output must contain only an absolute local directory path."
                 )
-            allowed = (
-                {"expected_tei_sha256"}
-                if operation == "tei_to_corpus"
-                else set()
-                if archive
-                else {"repair", "max_slots"}
-            )
-            if not isinstance(options, dict) or set(options) - allowed:
+            if not isinstance(options, dict) or set(options) - OPTIONS[operation]:
                 raise JobError(
                     "invalid_options", "The request contains unsupported conversion options."
                 )
@@ -142,6 +144,12 @@ def _handle_request(
                     "invalid_options",
                     "Building a corpus needs expected_tei_sha256: the sha256 of the TEI "
                     "you validated.",
+                )
+            document_type = options.get("document_type")
+            if document_type is not None and document_type not in DOCUMENT_TYPES:
+                raise JobError(
+                    "invalid_options",
+                    f"document_type must be one of {', '.join(DOCUMENT_TYPES)}.",
                 )
             options = {} if archive else options
             repair = options.get("repair", False)
@@ -161,6 +169,7 @@ def _handle_request(
                     archive=True,
                     operation=operation,
                     expected_tei_sha256=expected,
+                    document_type=document_type,
                 )
             else:
                 accepted = manager.start(

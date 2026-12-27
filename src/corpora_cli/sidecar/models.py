@@ -30,3 +30,5 @@ class Job:
     finished: bool = False
     archive: bool = False
     tei_folder: bool = False
+    # A job without an output (`detect`) stages in this temporary directory of its own.
+    scratch: Path | None = None
