@@ -145,7 +145,7 @@ Every option is in the [command reference](https://docs.exegia.co/cli/commands).
 | For | Tools | Variables |
 | --- | --- | --- |
 | EPUB | `corpora-epub-check`, `epub-to-tf`, `corpora-segment` | `CORPORA_EPUB_CHECK_BIN`, `CORPORA_EPUB_TO_TF_BIN`, `CORPORA_SEGMENT_BIN` |
-| Text, Markdown (desktop `.corpus`) | Core's Python, `corpora-segment` | `CORPORA_CORE_PYTHON`, `CORPORA_SEGMENT_BIN` |
+| Desktop jobs and `corpora edit`, every format | Core's Python, `corpora-segment`; for EPUB `corpora-epub-check`; for PDF `corpora-pdf-extract`, Tesseract and Poppler | `CORPORA_CORE_PYTHON`, `CORPORA_SEGMENT_BIN`, `CORPORA_EPUB_CHECK_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
 | TEI | `tei-to-tf`, `corpora-segment` (only for TEI without `w` elements) | `CORPORA_TEI_TO_TF_BIN`, `CORPORA_SEGMENT_BIN` |
 | PDF | `pdf-to-tf`, `corpora-pdf-extract`, `corpora-segment` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN`, `CORPORA_SEGMENT_BIN` |
 | `validate`, `show` | `corpora-validate` | `CORPORA_VALIDATE_BIN`, `CORPORA_CORE_PYTHON` |
@@ -161,16 +161,19 @@ Regenerate older EPUB schemas before comparing character slots.
 ## Edit a local source and publish a new version
 
 Use the runtime bundle or configure Core’s validator, segmenter, report worker
-and the converters for your source. The CLI uses the same `source_to_tei` and
-`tei_to_corpus` jobs as the desktop sidecar.
+and the reader for your source. The CLI uses the same `detect`, `source_to_tei`
+and `tei_to_corpus` jobs as the desktop sidecar. Every format takes one route
+through Core: source, TEI, validation against TEI P5, then the corpus. Core
+does not build a corpus from invalid TEI.
 
 ```bash
-corpora edit prepare notes.md -o review
+corpora edit detect notes.md          # the document type Core proposes, and why
+corpora edit prepare notes.md -o review   # add --type letter to choose it yourself
 # Edit review/text.xml. Keep report.json and detection.json beside it.
 corpora edit build review -o revised.corpus
 ```
 
-Both commands require new destinations. The original and the review folder
+`prepare` and `build` require new destinations. The original and the review folder
 stay on disk. To append to an existing corpus, set `CORPORA_USER_TOKEN` in
 your environment. Use the corpus UUID, metadata revision, sequence and commit
 you recorded before editing. A stale version returns a conflict.

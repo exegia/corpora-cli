@@ -724,25 +724,6 @@ def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
     assert (out / "sources/original.epub").read_bytes() == source.read_bytes()
 
 
-@pytest.mark.parametrize(
-    ("fmt", "expected"), [("pdf", ["--", "--max-pages", str(sys.maxsize)]), ("tei", [])]
-)
-def test_local_archive_lifts_the_pdf_page_limit(tmp_path, monkeypatch, fmt, expected):
-    from corpora_cli.sidecar.archive_worker import Job
-
-    record = tmp_path / "argv.json"
-    cli = _script(
-        tmp_path / "corpora",
-        f"import json, sys\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
-    )
-    monkeypatch.setenv("CORPORA_CLI_BIN", str(cli))
-    source, bundle = tmp_path / f"book.{fmt}", tmp_path / "bundle"
-    Job().convert_source(source, fmt, bundle)
-    argv = json.loads(record.read_text())
-    assert argv[:6] == ["convert", str(source), "-f", fmt, "-o", str(bundle)]
-    assert argv[6:] == expected
-
-
 def test_local_archive_reports_core_phases_as_sidecar_phases(capfd):
     from types import SimpleNamespace
 
@@ -764,63 +745,6 @@ def test_local_archive_reports_core_phases_as_sidecar_phases(capfd):
         "validation_check",
         "finalizing",
     ]
-
-
-def test_local_archive_passes_the_segmenter_to_the_epub_worker(tmp_path, monkeypatch):
-    from corpora_cli.sidecar.archive_worker import Job
-
-    record = tmp_path / "argv.json"
-    python = _script(
-        tmp_path / "python",
-        f"import json, sys\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv[1:]))\n",
-    )
-    monkeypatch.setenv("CORPORA_CLI_PYTHON", str(python))
-    monkeypatch.setenv("CORPORA_EPUB_CHECK_BIN", "/tools/corpora-epub-check")
-    monkeypatch.setenv("CORPORA_EPUB_TO_TF_BIN", "/tools/epub-to-tf")
-    monkeypatch.delenv("CORPORA_SEGMENT", raising=False)
-    source, bundle = tmp_path / "book.epub", tmp_path / "bundle"
-    with pytest.raises(FileNotFoundError, match="segmenter"):
-        Job().convert_source(source, "epub", bundle)
-    monkeypatch.setenv("CORPORA_SEGMENT", "/tools/corpora-segment")
-    Job().convert_source(source, "epub", bundle)
-    argv = json.loads(record.read_text())
-    assert argv[argv.index("--segmenter") + 1] == "/tools/corpora-segment"
-
-
-@pytest.mark.parametrize("fmt", ["epub", "tei"])
-def test_local_archive_manifest_names_the_document_type_and_tei(tmp_path, monkeypatch, fmt):
-    import hashlib
-    from types import ModuleType, SimpleNamespace
-
-    from corpora_cli.sidecar.archive_worker import Job
-
-    # Core's document types, as Core's Python would provide them.
-    doctype = ModuleType("tei_to_tf.doctype")
-    doctype.lookup = lambda kind, version: SimpleNamespace(slot="word")
-    monkeypatch.setitem(sys.modules, "tei_to_tf", ModuleType("tei_to_tf"))
-    monkeypatch.setitem(sys.modules, "tei_to_tf.doctype", doctype)
-    source, bundle = tmp_path / f"book.{fmt}", tmp_path / "bundle"
-    source.write_bytes(b"source bytes")
-    root = bundle / "tei-to-tf" / "tf"
-    root.mkdir(parents=True)
-    (root.parent / "manifest.json").write_text(
-        json.dumps({"document_type": {"id": "book", "version": 1}})
-    )
-    (bundle / "document.tei.xml").write_bytes(b"built TEI")
-
-    manifest, history = Job().describe_archive(source, fmt, bundle, root)
-
-    tei = b"source bytes" if fmt == "tei" else b"built TEI"
-    assert manifest["format"] == "corpus"
-    assert manifest["name"] == "book"
-    assert (manifest["document_type"], manifest["document_type_version"]) == ("book", 1)
-    assert manifest["slot_type"] == "word"
-    assert manifest["source_format"] == fmt
-    assert manifest["source_sha256"] == hashlib.sha256(b"source bytes").hexdigest()
-    assert manifest["tei_sha256"] == hashlib.sha256(tei).hexdigest()
-    assert [entry["action"] for entry in history] == ["built"]
-    assert history[0]["tei_sha256"] == manifest["tei_sha256"]
-    assert history[0]["tei_edited"] is False
 
 
 def test_local_archive_jobs_share_one_service(tmp_path, monkeypatch):
@@ -1031,7 +955,7 @@ print(json.dumps({{"type":"worker_result","outcome":"succeeded"}}))
         "report.json",
         "text.xml",
     ]
-    assert json.loads(argv.read_text())[-1] == "tei"
+    assert json.loads(argv.read_text())[-2:] == ["source_to_tei", str(source)]
     assert not list(tmp_path.glob(".corpora-sidecar-*"))
     sidecar.finish()
 
@@ -1106,7 +1030,7 @@ sys.exit(1)
     terminal = _run_to_finish(sidecar)
     assert terminal["outcome"] == "failed"
     assert terminal["error"]["code"] == "tei_not_validated"
-    assert json.loads(argv.read_text())[-2:] == ["build", sha]
+    assert json.loads(argv.read_text())[-3:] == ["tei_to_corpus", str(folder / "text.xml"), sha]
     assert not (tmp_path / "a.corpus").exists()
     sidecar.finish()
 
@@ -1127,44 +1051,253 @@ def test_the_worker_refuses_a_tei_that_changed_since_validation(tmp_path, monkey
     assert refused.value.code == "tei_not_validated"
 
 
-def test_a_pdf_report_becomes_gate_page_and_issue_diagnostics(capfd):
+def test_detect_answers_with_the_detection_and_leaves_nothing(tmp_path, monkeypatch):
+    # The double also shows which Core tools the worker is told about.
+    seen = tmp_path / "seen.json"
+    worker = _script(
+        tmp_path / "core-python",
+        f"""import json, os, sys
+tools = {{k: v for k, v in os.environ.items() if k in
+    ("CORPORA_SEGMENT", "CORPORA_EPUB_CHECK", "CORPORA_PDF_EXTRACT")}}
+open({str(seen)!r}, "w").write(json.dumps([sys.argv[-2:], os.getcwd(), tools]))
+open("left-behind", "w").write("staged")
+print(json.dumps({{"type": "worker_result", "outcome": "succeeded",
+    "detection": {{"document_type": "letter", "confidence": 0.8}}}}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    named = {
+        "CORPORA_SEGMENT": ("CORPORA_SEGMENT_BIN", "segment"),
+        "CORPORA_EPUB_CHECK": ("CORPORA_EPUB_CHECK_BIN", "epub-check"),
+        "CORPORA_PDF_EXTRACT": ("CORPORA_PDF_EXTRACT_BIN", "pdf-extract"),
+    }
+    tools = {core: str(_script(tmp_path / name, "")) for core, (_, name) in named.items()}
+    for core, (variable, _) in named.items():
+        monkeypatch.setenv(variable, tools[core])
+    sidecar = SidecarProcess(
+        tmp_path, (Path(tools["CORPORA_EPUB_CHECK"]), tmp_path / "missing-exporter")
+    )
+    assert "detect" in sidecar.ready["capabilities"]
+    source = tmp_path / "note.md"
+    source.write_text("Dear Ann,")
+    request = _archive_start("detect-1", "detect", source, tmp_path / "unused")
+    sidecar.send({**request, "request_id": "detect-0"})
+    assert sidecar.receive()["code"] == "invalid_output"
+    del request["output"]
+    sidecar.send(request)
+    accepted = sidecar.receive()
+    assert accepted["type"] == "accepted"
+    terminal = _run_to_finish(sidecar)
+    assert (terminal["outcome"], terminal["outputs"]) == ("succeeded", [])
+    assert terminal["detection"] == {"document_type": "letter", "confidence": 0.8}
+    argv, stage, environment = json.loads(seen.read_text())
+    assert argv == ["detect", str(source)]
+    assert environment == tools
+    assert Path(stage) == Path(accepted["staging_path"])
+    assert not Path(stage).parent.exists()
+    sidecar.finish()
+
+
+def test_the_chosen_document_type_reaches_core(tmp_path, monkeypatch):
+    argv = tmp_path / "argv.json"
+    worker = _script(
+        tmp_path / "core-python",
+        f"""import json, sys
+from pathlib import Path
+open({str(argv)!r}, "w").write(json.dumps(sys.argv[1:]))
+Path("finished.corpus").write_bytes(b"fixture")
+print(json.dumps({{"type":"worker_result","outcome":"succeeded"}}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    sidecar = SidecarProcess(tmp_path, None)
+    source, output = tmp_path / "book.epub", tmp_path / "book.corpus"
+    source.write_bytes(b"EPUB")
+    for index, kind in enumerate(["novel", 1, ["book"]]):
+        sidecar.send(
+            _archive_start(f"bad-{index}", "source_to_corpus", source, output, document_type=kind)
+        )
+        assert sidecar.receive()["code"] == "invalid_options"
+    sidecar.send(
+        _archive_start("good", "source_to_corpus", source, output, document_type="scripture")
+    )
+    assert sidecar.receive()["type"] == "accepted"
+    assert _run_to_finish(sidecar)["outcome"] == "succeeded"
+    assert json.loads(argv.read_text())[-3:] == ["source_to_corpus", str(source), "scripture"]
+    sidecar.finish()
+
+
+class CoreRefusalError(ValueError):
+    """Core's `ConversionError`: a message and what was found before the refusal."""
+
+    def __init__(self, message: str, findings: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.findings = findings or []
+
+
+@pytest.fixture
+def core(tmp_path, monkeypatch):
+    """A stand-in for `corpus_validate.convert` that records each call."""
+    from types import ModuleType, SimpleNamespace
+
+    module = ModuleType("corpus_validate.convert")
+    module.calls = []
+    module.findings = []
+    module.invalid = []
+    module.illegible = []
+    detection = {
+        "document_type": "book",
+        "confidence": 0.9,
+        "auto_selected": True,
+        "confirmed_by_user": False,
+        "candidates": [],
+        "evidence": [],
+    }
+
+    def event(operation, phase, check=None):
+        return SimpleNamespace(operation=operation, phase=phase, message=phase, check=check)
+
+    def detect(source, *, source_format, progress):
+        module.calls.append(("detect", source.name, source_format))
+        if module.illegible:
+            raise CoreRefusalError("Not legible.", module.illegible)
+        progress(event("detect", "detecting"))
+        return detection
+
+    def to_tei(source, workspace, *, document_type, source_format, progress):
+        module.calls.append(("to_tei", source.name, source_format, document_type))
+        if module.illegible:
+            raise CoreRefusalError("Not legible.", module.illegible)
+        for phase in ("reading", "detecting", "building_tei", "segmenting", "finalizing"):
+            progress(event("to_tei", phase))
+        folder = workspace / "tei"
+        folder.mkdir(parents=True)
+        for name in ("text.xml", "report.json", "detection.json"):
+            (folder / name).write_text(name)
+        report = {
+            "title": "T",
+            "document_type": document_type or "book",
+            "tei_sha256": "0" * 64,
+            "source": {"format": source_format},
+            "findings": module.findings + module.invalid,
+        }
+        return {"tei_folder": str(folder), "detection": detection, "report": report}
+
+    def build(folder, archive, *, progress):
+        module.calls.append(("build", folder.name))
+        if module.invalid:
+            raise CoreRefusalError("The TEI is not valid TEI P5.", module.invalid)
+        for phase in ("converting", "validating_corpus", "finalizing"):
+            progress(event("build", phase, "tf_load" if phase == "validating_corpus" else None))
+        with zipfile.ZipFile(archive, "w") as packed:
+            packed.writestr("corpora/otype.tf", "node")
+            packed.writestr("corpora/.cfm/cache", "cache")
+
+    module.ConversionError = CoreRefusalError
+    module.detect, module.to_tei, module.build = detect, to_tei, build
+    monkeypatch.setitem(sys.modules, "corpus_validate", ModuleType("corpus_validate"))
+    monkeypatch.setitem(sys.modules, "corpus_validate.convert", module)
+    cli = _script(
+        tmp_path / "corpora",
+        """import json, pathlib, sys
+assert [p.name for p in pathlib.Path(sys.argv[2]).iterdir()] == ["otype.tf"]
+report = pathlib.Path(sys.argv[sys.argv.index("--tei-report") + 1])
+report.mkdir()
+(report / "inventory.json").write_text(json.dumps(
+    {"features": [1], "structure": {"node_types_in_corpus_order": ["word"]}}))
+""",
+    )
+    monkeypatch.setenv("CORPORA_CLI_BIN", str(cli))
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    monkeypatch.chdir(stage)
+    return module
+
+
+def _events(capfd) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("name", "fmt"),
+    [
+        ("a.txt", "plain"),
+        ("a.md", "markdown"),
+        ("a.epub", "epub"),
+        ("a.PDF", "pdf"),
+        ("a.xml", "tei"),
+        ("a.tei", "tei"),
+    ],
+)
+def test_every_format_takes_core_s_route(tmp_path, core, capfd, name, fmt):
+    from corpora_cli.sidecar.archive_worker import ARCHIVE, Job
+
+    source = tmp_path / name
+    source.write_text("Text")
+    Job().run(source, "letter")
+    assert core.calls == [("to_tei", name, fmt, "letter"), ("build", "tei")]
+    assert zipfile.is_zipfile(ARCHIVE)
+    events = _events(capfd)
+    phases = [event["phase"] for event in events if event["type"] == "progress"]
+    assert list(dict.fromkeys(phases)) == [
+        "validating",
+        "converting",
+        "validating_corpus",
+        "finalizing",
+    ]
+    checks = [e["message"] for e in events if e.get("code") == "validation_check"]
+    assert checks == ["tf_load", "doc4cf_inventory", "doc4cf_tei"]
+
+
+def test_the_tei_folder_and_its_findings_are_the_result(tmp_path, core, capfd):
     from corpora_cli.sidecar.archive_worker import Job
 
-    findings: list[dict[str, Any]] = []
-    Job().forward_pdf_report(
-        {
-            "pages": 3,
-            "gate": {
-                "min_score": 0.95,
-                "score": 0.9374,
-                "passed": False,
-                "pages": [
-                    {"page": 1, "method": "text_layer", "score": 0.99},
-                    {"page": 3, "method": "text_layer", "score": 0.73},
-                ],
-                "diagnosis": ["Page 3: text layer agrees with page OCR at 73%. Compare it."],
-            },
-            "issues": [
-                {
-                    "code": "visual_semantics_unverified",
-                    "severity": "warning",
-                    "stage": "extraction",
-                    "page": 1,
-                    "message": "image on page 1",
-                    "suggestion": None,
-                }
-            ],
-        },
-        findings,
-    )
-    events = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
-    assert [(e["code"], e["severity"]) for e in events] == [
-        ("legibility_gate", "error"),
-        ("page_legibility", "warning"),
-        ("visual_semantics_unverified", "warning"),
+    core.findings = [
+        {"code": "low_element_score", "severity": "warning", "stage": "extraction", "page": 3,
+         "message": "0.61 for this line", "suggestion": "Compare the page image."},
+    ]  # fmt: skip
+    core.invalid = [{"code": "tei_not_valid", "severity": "error", "line": 7, "message": "bogus"}]
+    source = tmp_path / "scan.pdf"
+    source.write_bytes(b"%PDF-")
+    Job().run_tei(source)
+    assert sorted(p.name for p in Path("tei-output").iterdir()) == [
+        "detection.json",
+        "report.json",
+        "text.xml",
     ]
-    assert events[0]["message"].startswith("Legibility 93.74%: below the 95% gate")
-    assert events[1]["page"] == 3
-    assert events[1]["suggestion"].startswith("Page 3: text layer agrees")
-    assert "suggestion" not in events[2]
-    assert [f["code"] for f in findings] == ["page_legibility", "visual_semantics_unverified"]
+    diagnostics = [event for event in _events(capfd) if event["type"] == "diagnostic"]
+    assert [d["code"] for d in diagnostics] == ["low_element_score", "tei_not_valid", "tei_ready"]
+    assert (diagnostics[0]["page"], diagnostics[0]["stage"]) == (3, "extraction")
+    assert diagnostics[0]["suggestion"] == "Compare the page image."
+    assert (diagnostics[1]["line"], diagnostics[1]["severity"]) == (7, "error")
+    ready = json.loads(diagnostics[2]["message"])
+    assert (ready["source_format"], ready["findings"]) == ("pdf", 2)
+    assert ready["detection"]["document_type"] == "book"
+
+
+def test_invalid_tei_never_becomes_a_corpus(tmp_path, core, capfd):
+    from corpora_cli.sidecar.archive_worker import ARCHIVE, Job, RefusedError
+
+    core.invalid = [{"code": "tei_not_valid", "severity": "error", "line": 7, "message": "bogus"}]
+    source = tmp_path / "a.xml"
+    source.write_text("<TEI/>")
+    with pytest.raises(RefusedError) as refused:
+        Job().run(source)
+    assert refused.value.code == "tei_not_valid"
+    assert not ARCHIVE.exists()
+    # Core names it when it writes the TEI and again when it refuses the build.
+    assert [e["code"] for e in _events(capfd) if e["type"] == "diagnostic"] == ["tei_not_valid"]
+
+
+@pytest.mark.parametrize("operation", ["run_detect", "run_tei", "run"])
+def test_an_illegible_pdf_names_its_pages(tmp_path, core, capfd, operation):
+    from corpora_cli.sidecar.archive_worker import Job, RefusedError
+
+    core.illegible = [{"code": "low_visual_agreement", "page": 2, "message": "Page 2: 41%"}]
+    source = tmp_path / "scan.pdf"
+    source.write_bytes(b"%PDF-")
+    with pytest.raises(RefusedError) as refused:
+        getattr(Job(), operation)(source)
+    assert refused.value.code == "legibility_gate"
+    pages = [e.get("page") for e in _events(capfd) if e["type"] == "diagnostic"]
+    assert pages == [2]

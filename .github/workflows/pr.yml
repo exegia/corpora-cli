@@ -99,6 +99,25 @@ jobs:
           uv run --locked --with ./crates/corpora-core/packages/source-reconcile \
             python -m pytest -q --tb=no src/corpora_cli/reconcile/tests
 
+      # The tests above use stand-ins for Core. This builds the desktop bundle from the
+      # pinned Core and converts real Markdown, EPUB, TEI and PDF files with it. HEAD is
+      # the merge of this PR into its base, so the difference is what the PR changes.
+      - name: Convert real files with pinned Core
+        if: steps.core.outputs.fetched == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          git fetch --quiet --depth=1 origin "refs/heads/$BASE"
+          if git diff --quiet FETCH_HEAD HEAD -- src/corpora_cli/sidecar src/corpora_cli/conversion \
+              scripts crates/corpora-core; then
+            echo "Nothing in this PR changes a conversion."
+            exit 0
+          fi
+          brew install --quiet tesseract poppler
+          make runtime
+
   review:
     name: review
     # `needs: guard` is the single gate for base validity — the guard's
