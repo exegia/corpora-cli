@@ -4,7 +4,10 @@ This repository contains the `corpora` Python CLI and the Homebrew tap that
 distributes it. The CLI is a command-line and terminal-UI layer over
 `corpora-core`: `convert` runs its EPUB, TEI and PDF converters (EPUB through the
 sidecar job protocol), and `validate` and `show` run its `corpus-validate`
-package. There is no `corpora-py` dependency; do not reintroduce one. The
+package. The sidecar's `.corpus` jobs and `corpora edit` call that package's
+`detect`, `to_tei` and `build` for every format, so a source always becomes TEI,
+is validated, and only then becomes a corpus. Keep conversion and archive packing
+in Core. There is no `corpora-py` dependency; do not reintroduce one. The
 `corpora-core` executables remain separate and optional; do not imply that this
 package or the Homebrew formula bundles them. The same holds for Cargo
 (`corpora tui`, Ratatui app in `src/corpora_cli/tui`): it is optional and

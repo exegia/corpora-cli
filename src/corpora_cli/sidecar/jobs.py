@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -17,7 +18,9 @@ from typing import Any
 from corpora_cli.conversion.runtime import (
     DEFAULT_MAX_SLOTS,
     EpubRuntime,
+    discover_epub_checker,
     discover_epub_runtime,
+    discover_pdf_extractor,
     discover_segmenter,
 )
 from corpora_cli.tools import bundled_tool
@@ -36,6 +39,18 @@ from .storage import (
 )
 
 MAX_ACTIVE_JOBS = 2
+# Core's conversion operations, which the local archive worker runs for every source
+# format: propose a document type, one source straight to a corpus, or the reviewed
+# route, source to TEI folder and then the validated TEI to a corpus.
+ARCHIVE_OPERATIONS = ("detect", "source_to_corpus", "source_to_tei", "tei_to_corpus")
+# Core's document types.
+DOCUMENT_TYPES = ("book", "scripture", "document", "letter")
+# Core's tools as its Python names them.
+CORE_TOOLS = {
+    "CORPORA_SEGMENT": discover_segmenter,
+    "CORPORA_EPUB_CHECK": discover_epub_checker,
+    "CORPORA_PDF_EXTRACT": discover_pdf_extractor,
+}
 
 
 class EpubJobManager:
@@ -50,7 +65,7 @@ class EpubJobManager:
     @property
     def capabilities(self) -> list[str]:
         return (["epub_to_tf"] if self.runtime is not None else []) + (
-            ["source_to_corpus", "source_to_tei", "tei_to_corpus"] if discover_core_python() else []
+            list(ARCHIVE_OPERATIONS) if discover_core_python() else []
         )
 
     def active_count(self) -> int:
@@ -68,10 +83,12 @@ class EpubJobManager:
         archive: bool = False,
         operation: str = "source_to_corpus",
         expected_tei_sha256: str | None = None,
+        document_type: str | None = None,
     ) -> dict[str, Any]:
         """Start one job. `archive` runs `operation` in the local archive worker:
         `source_to_corpus` and `tei_to_corpus` publish a new `.corpus` file,
-        `source_to_tei` a new TEI folder."""
+        `source_to_tei` a new TEI folder. `detect` publishes nothing: its terminal
+        event carries the `detection`."""
         if not archive and self.runtime is None:
             raise JobError(
                 "runtime_unavailable",
@@ -91,12 +108,16 @@ class EpubJobManager:
             raise JobError("invalid_output", "Choose a new folder for the TEI.")
         if (
             archive
-            and not tei_folder
+            and operation in ("source_to_corpus", "tei_to_corpus")
             and (not isinstance(output_value, str) or Path(output_value).suffix != ".corpus")
         ):
             raise JobError("invalid_output", "Choose a new .corpus file.")
         if operation == "tei_to_corpus" and Path(str(source)).name != "text.xml":
             raise JobError("invalid_input", "Choose the text.xml of a TEI folder.")
+        scratch: Path | None = None
+        if archive and operation == "detect":
+            scratch = Path(tempfile.mkdtemp(prefix="corpora-detect-")).resolve()
+            output_value = str(scratch / "detection")
         output, parent_fd = _resolve_output(output_value, source)
         lock_fd = -1
         stage_path: Path | None = None
@@ -106,7 +127,8 @@ class EpubJobManager:
         job_id = "job-" + uuid.uuid4().hex
         stage_name = ".corpora-sidecar-" + uuid.uuid4().hex
         try:
-            lock_fd = _reserve_output(output)
+            if scratch is None:
+                lock_fd = _reserve_output(output)
             if os.path.lexists(output):
                 raise JobError("output_exists", "The output destination already exists.")
             os.mkdir(stage_name, 0o700, dir_fd=parent_fd)
@@ -128,13 +150,12 @@ class EpubJobManager:
                     str(python),
                     "-I",
                     str(Path(__file__).with_name("archive_worker.py")),
+                    operation,
                     str(source),
                 ]
-                if operation == "source_to_tei":
-                    command.append("tei")
-                elif operation == "tei_to_corpus":
-                    assert expected_tei_sha256 is not None
-                    command += ["build", expected_tei_sha256]
+                argument = expected_tei_sha256 or document_type
+                if argument is not None:
+                    command.append(argument)
             else:
                 assert self.runtime is not None
                 _snapshot_source(source, stage_fd)
@@ -163,18 +184,13 @@ class EpubJobManager:
             environment.pop("PYTHONHOME", None)
             environment.pop("CORPORA_USER_TOKEN", None)
             if archive:
-                environment["CORPORA_CLI_PYTHON"] = sys.executable
                 environment.setdefault(
                     "CORPORA_CLI_BIN",
                     str(bundled_tool("corpora") or Path(sys.executable).with_name("corpora")),
                 )
-                # Core's to_tei and the EPUB worker both segment the TEI.
-                segmenter = discover_segmenter()
-                if segmenter is not None:
-                    environment["CORPORA_SEGMENT"] = str(segmenter)
-                if self.runtime is not None:
-                    environment["CORPORA_EPUB_CHECK_BIN"] = str(self.runtime.checker)
-                    environment["CORPORA_EPUB_TO_TF_BIN"] = str(self.runtime.converter)
+                for variable, discover in CORE_TOOLS.items():
+                    if (tool := discover()) is not None:
+                        environment[variable] = str(tool)
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -197,6 +213,7 @@ class EpubJobManager:
                 process=process,
                 archive=archive,
                 tei_folder=tei_folder,
+                scratch=scratch,
             )
             with self._lock:
                 self.jobs[job_id] = job
@@ -217,6 +234,8 @@ class EpubJobManager:
             if lock_fd >= 0:
                 os.close(lock_fd)
             os.close(parent_fd)
+            if scratch is not None:
+                shutil.rmtree(scratch, ignore_errors=True)
             raise
         finally:
             if stage_fd >= 0:
@@ -391,7 +410,13 @@ class EpubJobManager:
                     and return_code == 0
                 ):
                     try:
-                        _publish_stage(job)
+                        if job.scratch is None:
+                            _publish_stage(job)
+                        elif not _remove_stage(job):
+                            raise JobError(
+                                "cleanup_incomplete",
+                                f"Remove staging directory {job.stage_path}.",
+                            )
                     except JobError as error:
                         if _remove_stage(job):
                             terminal = self._failed(job, error.code, error.message)
@@ -403,7 +428,9 @@ class EpubJobManager:
                             "type": "finished",
                             "job_id": job.job_id,
                             "outcome": "succeeded",
-                            "outputs": [
+                            "outputs": []
+                            if job.scratch is not None
+                            else [
                                 {
                                     "kind": "tei_folder"
                                     if job.tei_folder
@@ -414,6 +441,8 @@ class EpubJobManager:
                                 }
                             ],
                         }
+                        if job.scratch is not None:
+                            terminal["detection"] = result.get("detection")
                 else:
                     failure = monitor_error
                     if failure is None:
@@ -446,6 +475,8 @@ class EpubJobManager:
                         os.close(descriptor)
                     except OSError:
                         pass
+                if job.scratch is not None:
+                    shutil.rmtree(job.scratch, ignore_errors=True)
             self.events.put(terminal)
 
     @staticmethod
@@ -491,22 +522,25 @@ def run_epub_conversion(
 
 
 def run_review_job(
+    operation: str,
     source: Path,
-    output: Path,
+    output: Path | None,
     on_event: Callable[[dict], None],
     *,
     expected_sha256: str | None = None,
+    document_type: str | None = None,
 ) -> dict:
     """Use the same staged publication and cancellation path as protocol v1."""
     manager = EpubJobManager()
     accepted = manager.start(
         "review",
         str(source.absolute()),
-        str(output.absolute()),
+        str(output.absolute()) if output is not None else None,
         False,
         archive=True,
-        operation="tei_to_corpus" if expected_sha256 is not None else "source_to_tei",
+        operation=operation,
         expected_tei_sha256=expected_sha256,
+        document_type=document_type,
     )
     return _wait_for_job(manager, accepted, on_event)
 
