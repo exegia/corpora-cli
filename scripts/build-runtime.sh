@@ -80,8 +80,10 @@ printf '==> CLI and Core validator (Core Python)\n'
 requirements "$ROOT" "$WORK/cli.txt"
 requirements "$CORE/packages/corpus-validate" "$WORK/validate.txt"
 install -r "$WORK/cli.txt" -r "$WORK/validate.txt"
-# corpus-validate imports tei-to-tf and to-tei, Core packages its export leaves out.
-install --no-deps "$ROOT" "$CORE/packages/source-reconcile" "$CORE/packages/corpus-validate" "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
+# corpus-validate converts every format through the other Core packages; its export
+# holds what they need, but not the packages themselves.
+install --no-deps "$ROOT" "$CORE/packages/source-reconcile" "$CORE/packages/corpus-validate" \
+    "$CORE/packages/epub-to-tf" "$CORE/packages/pdf-to-tf" "$CORE/packages/tei-to-tf" "$CORE/packages/to-tei"
 
 # Each converter keeps its own pins (Text-Fabric, Context-Fabric) in envs/<tool>.
 tool_env() {
@@ -136,7 +138,8 @@ printf '==> Bytecode\n'
 "$PY" -I -m compileall -q -f -j 0 --invalidation-mode unchecked-hash \
     "$STAGE/python/lib" "$STAGE/envs" >/dev/null
 # Core's packages ship as bytecode only (#175: its source stays private).
-for package in corpora_reconcile corpus_validate epub_to_tf tei_to_tf pdf_to_tf corpora_report_worker corpora_schema_types; do
+CORE_PACKAGES="corpora_reconcile corpus_validate epub_to_tf tei_to_tf pdf_to_tf to_tei corpora_report_worker corpora_schema_types"
+for package in $CORE_PACKAGES; do
     find "$STAGE/python/lib" "$STAGE/envs" -type d -name "$package" -not -path '*/__pycache__/*' |
         while IFS= read -r directory; do
             "$PY" -I -m compileall -q -f -b --invalidation-mode unchecked-hash "$directory" >/dev/null
@@ -144,9 +147,17 @@ for package in corpora_reconcile corpus_validate epub_to_tf tei_to_tf pdf_to_tf 
             find "$directory" -name '__pycache__' -type d -prune -exec rm -rf {} +
         done
 done
+# A Core package missing from that list would ship its source, so look at what is left:
+# every module installed from Core must be gone as .py.
+while IFS= read -r module; do
+    source_left="$(find "$STAGE/python/lib" "$STAGE/envs" -path "*/site-packages/$module/*" -name '*.py' -print -quit
+        find "$STAGE/envs" -mindepth 2 -path "$STAGE/envs/*/$module/*" -name '*.py' -print -quit)"
+    [ -z "$source_left" ] || fail "Core source would ship in the bundle: ${source_left#"$STAGE"/}"
+done < <(find "$CORE"/packages/*/src "$CORE/generated/python" -mindepth 1 -maxdepth 2 -name __init__.py \
+    -exec dirname {} \; | xargs -n 1 basename | sort -u)
 
 cat > "$STAGE/runtime.json" <<JSON
-{"cli_version":"$CLI_VERSION","core_commit":"$CORE_COMMIT","python_version":"$PYTHON_VERSION","platform":"$PLATFORM","architecture":"$ARCH","protocol":1,"capabilities":["epub_to_tf","source_to_corpus","corpus_query"]}
+{"cli_version":"$CLI_VERSION","core_commit":"$CORE_COMMIT","python_version":"$PYTHON_VERSION","platform":"$PLATFORM","architecture":"$ARCH","protocol":1,"capabilities":["epub_to_tf","detect","source_to_corpus","source_to_tei","tei_to_corpus","corpus_query"]}
 JSON
 
 printf '==> Smoke tests\n'
