@@ -41,7 +41,7 @@ def discover_epub_runtime() -> EpubRuntime | None:
     """Return tools only when the core validator, exporter and segmenter can run."""
     if os.name != "posix" or not _atomic_publish_supported():
         return None
-    checker = find_executable("CORPORA_EPUB_CHECK_BIN", "corpora-epub-check")
+    checker = discover_epub_checker()
     converter = find_executable("CORPORA_EPUB_TO_TF_BIN", "epub-to-tf")
     segmenter = discover_segmenter()
     if checker is None or converter is None or segmenter is None:
@@ -60,6 +60,16 @@ class PdfRuntime:
 def discover_tei_converter() -> Path | None:
     """Return the core ``tei-to-tf`` command when it can run."""
     return find_executable("CORPORA_TEI_TO_TF_BIN", "tei-to-tf")
+
+
+def discover_epub_checker() -> Path | None:
+    """Return the core ``corpora-epub-check`` command, which reads and checks an EPUB."""
+    return find_executable("CORPORA_EPUB_CHECK_BIN", "corpora-epub-check")
+
+
+def discover_pdf_extractor() -> Path | None:
+    """Return the core ``corpora-pdf-extract`` command, which reads a PDF's pages."""
+    return find_executable("CORPORA_PDF_EXTRACT_BIN", "corpora-pdf-extract")
 
 
 def discover_segmenter() -> Path | None:
@@ -81,7 +91,7 @@ def discover_pdf_runtime(
         return None
     extractor = segmenter = None
     if not extractor_supplied:
-        extractor = find_executable("CORPORA_PDF_EXTRACT_BIN", "corpora-pdf-extract")
+        extractor = discover_pdf_extractor()
         if extractor is None:
             return None
     if not segmenter_supplied:

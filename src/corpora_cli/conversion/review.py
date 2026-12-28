@@ -15,7 +15,7 @@ import typer
 
 from corpora_cli import ui
 from corpora_cli.conversion.handoff import HandoffError, RemoteError, digest, request
-from corpora_cli.sidecar.jobs import JobError, run_review_job
+from corpora_cli.sidecar.jobs import DOCUMENT_TYPES, JobError, run_review_job
 from corpora_cli.validation import archive, core
 
 edit_app = typer.Typer(name="edit", help="Review TEI locally, rebuild and publish a new version.")
@@ -29,16 +29,24 @@ def _progress(event: dict) -> None:
         (ui.error if event["severity"] == "error" else ui.warn)(event["message"])
 
 
-def _convert(source: Path, output: Path, *, build: bool) -> None:
+def _run(
+    operation: str,
+    source: Path,
+    output: Path | None = None,
+    document_type: str | None = None,
+) -> dict:
+    """Run one job until it succeeds; report anything else and exit."""
     source = source.expanduser()
     if not source.is_file():
         raise ui.fail(f"Source file not found: {source}")
     try:
         result = run_review_job(
+            operation,
             source,
-            output.expanduser(),
+            output.expanduser() if output is not None else None,
             _progress,
-            expected_sha256=digest(source) if build else None,
+            expected_sha256=digest(source) if operation == "tei_to_corpus" else None,
+            document_type=document_type,
         )
     except JobError as exc:
         raise ui.fail(exc.message) from exc
@@ -53,19 +61,36 @@ def _convert(source: Path, output: Path, *, build: bool) -> None:
         if "staging_path" in error:
             ui.error(f"Inspect staging directory: {error['staging_path']}")
         raise typer.Exit(1)
-    print(result["outputs"][0]["path"])
+    return result
 
 
 @edit_app.command()
-def prepare(source: Path, output: Annotated[Path, typer.Option("-o", "--output")]) -> None:
+def detect(source: Path) -> None:
+    """Print the document type Core proposes for a source, with its evidence, as JSON."""
+    print(json.dumps(_run("detect", source)["detection"], ensure_ascii=False, indent=2))
+
+
+@edit_app.command()
+def prepare(
+    source: Path,
+    output: Annotated[Path, typer.Option("-o", "--output")],
+    document_type: Annotated[
+        str | None,
+        typer.Option(
+            "--type", help=f"Document type, instead of detecting it: {', '.join(DOCUMENT_TYPES)}."
+        ),
+    ] = None,
+) -> None:
     """Write a new TEI folder. Edit text.xml and keep the accompanying reports."""
-    _convert(source, output, build=False)
+    if document_type is not None and document_type not in DOCUMENT_TYPES:
+        raise ui.fail(f"--type must be one of {', '.join(DOCUMENT_TYPES)}.")
+    print(_run("source_to_tei", source, output, document_type)["outputs"][0]["path"])
 
 
 @edit_app.command()
 def build(folder: Path, output: Annotated[Path, typer.Option("-o", "--output")]) -> None:
     """Build and validate a new .corpus from the reviewed folder without replacing it."""
-    _convert(folder / "text.xml", output, build=True)
+    print(_run("tei_to_corpus", folder / "text.xml", output)["outputs"][0]["path"])
 
 
 def _publish(

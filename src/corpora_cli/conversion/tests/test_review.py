@@ -16,10 +16,12 @@ def test_edit_keeps_reviewed_text_and_fences_build(monkeypatch, tmp_path, capsys
     source.write_text("First")
     seen = []
 
-    def job(source, target, on_event, *, expected_sha256):
-        seen.append((source, expected_sha256))
+    def job(operation, source, target, on_event, *, expected_sha256, document_type):
+        seen.append((operation, source, expected_sha256, document_type))
         on_event({"type": "diagnostic", "severity": "info", "message": "internal"})
-        if expected_sha256 is None:
+        if operation == "detect":
+            return {"outcome": "succeeded", "outputs": [], "detection": {"document_type": "letter"}}
+        if operation == "source_to_tei":
             target.mkdir()
             (target / "text.xml").write_text("<p>First</p>")
         else:
@@ -27,11 +29,21 @@ def test_edit_keeps_reviewed_text_and_fences_build(monkeypatch, tmp_path, capsys
         return {"outcome": "succeeded", "outputs": [{"path": str(target)}]}
 
     monkeypatch.setattr(review, "run_review_job", job)
-    assert cli.main(["edit", "prepare", str(source), "-o", str(folder)]) == 0
+    assert cli.main(["edit", "detect", str(source)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"document_type": "letter"}
+    prepare = ["edit", "prepare", str(source), "-o", str(folder), "--type"]
+    with pytest.raises(SystemExit):
+        cli.main([*prepare, "novel"])
+    assert "--type" in capsys.readouterr().err
+    assert cli.main([*prepare, "letter"]) == 0
     text = folder / "text.xml"
     text.write_text("<p>Changed</p>")
     assert cli.main(["edit", "build", str(folder), "-o", str(output)]) == 0
-    assert seen == [(source, None), (text, review.digest(text))]
+    assert seen == [
+        ("detect", source, None, None),
+        ("source_to_tei", source, None, "letter"),
+        ("tei_to_corpus", text, review.digest(text), None),
+    ]
     assert text.read_text() == "<p>Changed</p>"
     captured = capsys.readouterr()
     assert captured.out.splitlines() == [str(folder), str(output)]
