@@ -10,4 +10,4 @@ url: https://corpora.exegia.co
 abstract: Corpora validation and conversion tools port of corpora-py into a terminal CLI.
 license: MIT
 version: 6.4.1
-date-released: 2026-12-26
+date-released: 2026-12-28
