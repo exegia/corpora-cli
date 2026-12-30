@@ -1,0 +1,13 @@
+{
+  "project": "Corpora CLI",
+  "about": "the command line tool of Corpora, my graph-based study platform for annotated texts",
+  "tags": [
+    "corpora",
+    "python"
+  ],
+  "demo": {
+    "asset": "corpora-cli-demos.zip",
+    "path": "corpora-convert.gif",
+    "alt": "A terminal recording of the Corpora CLI converting a book."
+  }
+}
