@@ -8,6 +8,7 @@ progress and findings, and adds the CLI's own feature check.
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -56,6 +57,29 @@ class RefusedError(ValueError):
         self.code = code
 
 
+class Console(io.TextIOBase):
+    """Collect Python's separate writes for a single print into one diagnostic."""
+
+    def __init__(self, on_line):
+        self.on_line = on_line
+        self.pending = ""
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        lines = (self.pending + text).split("\n")
+        self.pending = lines.pop()
+        for line in lines:
+            self.on_line(line.removesuffix("\r"))
+        return len(text)
+
+    def flush(self):
+        if self.pending:
+            line, self.pending = self.pending, ""
+            self.on_line(line)
+
+
 class Job:
     def __init__(self):
         self.fix = "Select a readable source file and retry."
@@ -65,6 +89,9 @@ class Job:
 
     def emit(self, **event):
         print(json.dumps(event), file=sys.__stdout__, flush=True)
+
+    def console(self, line):
+        self.emit(type="diagnostic", severity="info", code="console", message=line)
 
     def update(self, phase, line):
         self.emit(type="progress", phase=phase, message=line[:1200])
@@ -303,7 +330,12 @@ if __name__ == "__main__":
             "source_to_corpus": job.run,
             "tei_to_corpus": job.run_build,
         }[operation]
-        with contextlib.redirect_stdout(sys.stderr):
+        with (
+            Console(job.console) as stdout,
+            Console(job.console) as stderr,
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
             run(Path(path), *rest)
         job.emit(type="worker_result", outcome="succeeded", **job.result)
     except Exception as exc:
