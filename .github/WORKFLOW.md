@@ -140,6 +140,7 @@ state `brew install` serves.
 | `core-pin.yml` | 18:20 UTC daily / manual | propose one gitlink-only PR from Core main to CLI dev |
 | `release-runtime.yml` | called by Release / manual | attach the runtime and checksum before publication |
 | `release-demos.yml` | called by Release | attach the verified demo ZIP to the draft |
+| `release-post.yml` | release published / manual | leave a draft post about the release for review; never publishes it |
 | `matrix.yml`    | push to `next` / `release/v*`, weekly | current + previous macOS coverage                  |
 | `bump.yml`      | `repository_dispatch` / manual       | bump `Formula/cli.rb` to a corpora-cli release tag |
 | `automerge.yml` | Dependabot PR                        | enables auto-merge                                  |
@@ -151,6 +152,16 @@ action skips the fetch for them and the job still passes.
 
 Every step in the first five is a `make` target, so anything CI does can be
 reproduced locally.
+
+`release-post.yml` starts after a release is public and is separate from it, so a
+failure there never affects a release. It writes from the release notes and the
+descriptions of the pull requests they list, adds the recording from
+`corpora-cli-demos.zip`, and leaves a draft at `admin.emmanuel.live/releases`.
+Only `feat`, `fix` and `perf` changes count: a release without one gets no post.
+It uses no secret, since GitHub signs the run's identity. Settings are in
+`.github/release-post/config.json`; `draft.mjs` comes from the `release-post`
+skill in [live](https://github.com/emmanuel-defreitas/live), so change it there.
+A manual run shows the draft in its summary and sends it only with `send` on.
 
 ### Merge methods differ by level
 
