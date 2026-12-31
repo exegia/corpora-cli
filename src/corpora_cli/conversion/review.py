@@ -23,7 +23,9 @@ MAX_BYTES = 200_000_000
 
 
 def _progress(event: dict) -> None:
-    if event["type"] == "progress":
+    if event["type"] == "progress" or (
+        event["type"] == "diagnostic" and event.get("code") == "console"
+    ):
         ui.note(event["message"])
     elif event["type"] == "diagnostic" and event["severity"] != "info":
         (ui.error if event["severity"] == "error" else ui.warn)(event["message"])
