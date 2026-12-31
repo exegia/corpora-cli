@@ -185,9 +185,23 @@ def test_sidecar_runs_a_complete_epub_job_and_publishes_atomically(tmp_path, too
     assert accepted["request_id"] == "start-1"
     assert Path(accepted["staging_path"]).is_absolute()
 
-    events = [sidecar.receive() for _ in range(4)]
-    assert [event["type"] for event in events] == ["progress"] * 3 + ["finished"]
-    assert [event["phase"] for event in events[:3]] == [
+    events = _events_until_finished(sidecar)
+    assert [event["type"] for event in events] == [
+        "progress",
+        "progress",
+        "diagnostic",
+        "progress",
+        "finished",
+    ]
+    assert events[2] == {
+        "protocol": 1,
+        "job_id": accepted["job_id"],
+        "type": "diagnostic",
+        "severity": "info",
+        "code": "console",
+        "message": json.dumps({"output": str(Path(accepted["staging_path"]) / "bundle")}),
+    }
+    assert [event["phase"] for event in events if event["type"] == "progress"] == [
         "validating",
         "converting",
         "finalizing",
@@ -203,6 +217,51 @@ def test_sidecar_runs_a_complete_epub_job_and_publishes_atomically(tmp_path, too
         {"protocol": 1, "type": "cancel", "request_id": "cancel-1", "job_id": accepted["job_id"]}
     )
     assert sidecar.receive()["code"] == "job_not_running"
+    sidecar.finish()
+
+
+def test_converter_console_is_live_and_ordered(tmp_path, tools):
+    source = tmp_path / "book.epub"
+    source.write_bytes(b"valid EPUB")
+    release = tmp_path / "release"
+    _script(tools[0], 'import sys\nprint("checking", file=sys.stderr)\n' + CHECKER)
+    _script(
+        tools[1],
+        f"""
+import os, time, pathlib
+os.write(1, b"  reading  \\n")
+os.write(2, b"page\\npage\\n")
+while not pathlib.Path({str(release)!r}).exists():
+    time.sleep(0.01)
+os.write(1, b"done")
+raise SystemExit(1)
+""",
+    )
+    sidecar = SidecarProcess(tmp_path, tools)
+    sidecar.send(_start("live", source, tmp_path / "bundle"))
+    accepted = sidecar.receive()
+    try:
+        assert sidecar.receive()["phase"] == "validating"
+        check = sidecar.receive()
+        assert (check["code"], check["severity"], check["message"]) == (
+            "console",
+            "info",
+            "checking",
+        )
+        assert sidecar.receive()["phase"] == "converting"
+        for line in ["  reading  ", "page", "page"]:
+            assert sidecar.receive() == {
+                "protocol": 1,
+                "job_id": accepted["job_id"],
+                "type": "diagnostic",
+                "severity": "info",
+                "code": "console",
+                "message": line,
+            }
+    finally:
+        release.touch()
+    assert sidecar.receive()["message"] == "done"
+    assert sidecar.receive()["outcome"] == "failed"
     sidecar.finish()
 
 
@@ -289,7 +348,8 @@ def test_sidecar_converts_an_epub_whose_only_encryption_is_font_obfuscation(tmp_
 
     events = _events_until_finished(sidecar)
     diagnostics = [event for event in events if event["type"] == "diagnostic"]
-    assert diagnostics == [
+    assert diagnostics[-1]["code"] == "console"
+    assert diagnostics[:-1] == [
         {
             "protocol": 1,
             "job_id": accepted["job_id"],
@@ -584,6 +644,8 @@ def test_convert_epub_human_command_uses_the_same_job_pipeline(
     captured = capsys.readouterr()
     assert captured.out.strip() == str(output)
     assert "validating: Checking the EPUB" in captured.err
+    assert '{"output":' in captured.err
+    assert "console:" not in captured.err
     assert "finalizing: Publishing the bundle" in captured.err
     assert output.is_dir()
 
@@ -677,6 +739,7 @@ def test_one_shot_convert_shares_cli_work_and_resumes_durable_bundle(
     ]
     assert main(["sidecar", *args]) == 1
     frames = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert sum(f.get("code") == "console" for f in frames) == 1
     assert [f["phase"] for f in frames if f["type"] == "progress"] == [
         "validating",
         "converting",
@@ -722,6 +785,47 @@ def test_one_shot_offline_convert(tools, tmp_path, monkeypatch, capsys):
     assert frames[0]["type"] == "accepted" and frames[-1]["outcome"] == "succeeded"
     assert frames[-1]["outputs"] == [{"kind": "tf_bundle", "path": str(out)}]
     assert (out / "sources/original.epub").read_bytes() == source.read_bytes()
+
+
+def test_archive_streams_core_prints_around_progress(tmp_path):
+    from corpora_cli.sidecar import archive_worker
+
+    package = tmp_path / "corpus_validate"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "convert.py").write_text("""
+import sys
+from types import SimpleNamespace
+
+class ConversionError(Exception):
+    pass
+
+def to_tei(source, workspace, *, source_format, progress, document_type):
+    print("part", end="")
+    print("ial")
+    progress(SimpleNamespace(check=None, operation="to_tei", phase="reading", message="read"))
+    sys.stderr.write("one\\ntwo")
+    raise ValueError("failed")
+""")
+    source = tmp_path / "source.txt"
+    source.write_text("text")
+    result = subprocess.run(
+        [sys.executable, archive_worker.__file__, "source_to_tei", source],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [e["message"] for e in events[1:-2]] == ["partial", "read", "one", "two"]
+    assert events[2]["type"] == "progress"
+    for i in (1, 3, 4):
+        assert events[i]["type"] == "diagnostic"
+        assert events[i]["severity"] == "info"
+        assert events[i]["code"] == "console"
+    assert events[-2]["code"] == "suggested_fix"
+    assert events[-1]["outcome"] == "failed"
 
 
 def test_local_archive_reports_core_phases_as_sidecar_phases(capfd):

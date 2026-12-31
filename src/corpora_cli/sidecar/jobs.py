@@ -373,7 +373,12 @@ class EpubJobManager:
                     monitor_error = error
                     self._stop_process(job.process)
                     break
-                self.events.put(forwarded)
+                # Drain the child's SIGINT output without sending its traceback
+                # to the live log after cancellation has been acknowledged.
+                with job.guard:
+                    if job.cancel_requested and event.get("code") == "console":
+                        continue
+                    self.events.put(forwarded)
         except BaseException:
             monitor_error = JobError(
                 "worker_protocol_error", "The EPUB worker output could not be read."

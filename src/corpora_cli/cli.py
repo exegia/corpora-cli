@@ -251,6 +251,8 @@ def _run_epub_job(
             print(json.dumps(frame, ensure_ascii=False), flush=True)
         elif event["type"] == "progress":
             ui.note(f"{event['phase']}: {event['message']}")
+        elif event["type"] == "diagnostic" and event["severity"] == "info":
+            ui.note(event["message"])
         elif event["type"] == "diagnostic":
             member = event.get("location", {}).get("member")
             message = f"{event['code']}: {event['message']}" + (f" ({member})" if member else "")

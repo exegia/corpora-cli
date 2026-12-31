@@ -8,8 +8,9 @@ import json
 import signal
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from corpora_cli.conversion.runtime import DEFAULT_MAX_CHARACTERS, EPUB_DATASET, EPUB_FORMAT
 
@@ -39,14 +40,23 @@ def _write_event(event: dict[str, Any]) -> None:
     sys.stdout.buffer.flush()
 
 
-def _read_command(command: list[str], *, output_limit: int) -> tuple[int, bytes]:
-    """Capture small converter output while leaving diagnostics private."""
+def _stream_console(stream: BinaryIO) -> None:
+    with stream:
+        while line := stream.readline(MAX_WORKER_FRAME_BYTES):
+            message = line.removesuffix(b"\n").removesuffix(b"\r").decode("utf-8", "replace")
+            _write_event(
+                {"type": "diagnostic", "severity": "info", "code": "console", "message": message}
+            )
+
+
+def _run_converter(command: list[str]) -> int:
+    """Read both streams from one pipe so console lines keep their write order."""
     try:
         process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
         )
     except OSError as error:
         raise WorkerFailureError(
@@ -54,22 +64,15 @@ def _read_command(command: list[str], *, output_limit: int) -> tuple[int, bytes]
         ) from error
 
     assert process.stdout is not None
-    captured = bytearray()
     try:
-        while chunk := process.stdout.read(64 * 1024):
-            if len(captured) + len(chunk) > output_limit:
-                _stop_command(process)
-                raise WorkerFailureError(
-                    "diagnostic_too_large", "The EPUB validator report exceeds the supported limit."
-                )
-            captured.extend(chunk)
-        return process.wait(), bytes(captured)
+        _stream_console(process.stdout)
+        return process.wait()
     except KeyboardInterrupt:
         _stop_command(process, interrupted=True)
         raise
-    finally:
-        if not process.stdout.closed:
-            process.stdout.close()
+    except WorkerFailureError:
+        _stop_command(process)
+        raise
 
 
 def _stop_command(process: subprocess.Popen[bytes], *, interrupted: bool = False) -> None:
@@ -371,26 +374,28 @@ def _run_checker(checker: Path, source: Path) -> tuple[int, set[str]]:
             [str(checker), str(source), "--max-slots", str(DEFAULT_MAX_CHARACTERS)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
     except OSError as error:
         raise WorkerFailureError(
             "runtime_unavailable", "The EPUB validator could not start."
         ) from error
-    assert process.stdout is not None
+    assert process.stdout is not None and process.stderr is not None
     reader = _JsonReader(process.stdout)
-    try:
-        reader.report()
-        return process.wait(), reader.blocking_codes
-    except KeyboardInterrupt:
-        _stop_command(process, interrupted=True)
-        raise
-    except WorkerFailureError:
-        _stop_command(process)
-        raise
-    finally:
-        if not process.stdout.closed:
-            process.stdout.close()
+    # Only stdout is a JSON report. Drain stderr concurrently so a full console
+    # pipe cannot block the checker, and finish both before the next phase.
+    with process.stdout, ThreadPoolExecutor(max_workers=1) as pool:
+        console = pool.submit(_stream_console, process.stderr)
+        try:
+            reader.report()
+            console.result()
+            return process.wait(), reader.blocking_codes
+        except KeyboardInterrupt:
+            _stop_command(process, interrupted=True)
+            raise
+        except WorkerFailureError:
+            _stop_command(process)
+            raise
 
 
 def run(
@@ -431,7 +436,7 @@ def run(
     ]
     if repair:
         command.append("--repair")
-    converter_code, _ = _read_command(command, output_limit=1024 * 1024)
+    converter_code = _run_converter(command)
     if converter_code != 0:
         raise WorkerFailureError(
             "conversion_failed", "The EPUB could not be exported to Text-Fabric."
