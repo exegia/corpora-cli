@@ -51,6 +51,8 @@ CORE_TOOLS = {
     "CORPORA_EPUB_CHECK": discover_epub_checker,
     "CORPORA_PDF_EXTRACT": discover_pdf_extractor,
 }
+# The worker reads the folder's name from here (`archive_worker.py` runs without this package).
+CACHE_VARIABLE = "CORPORA_SIDECAR_CACHE"
 
 
 class EpubJobManager:
@@ -60,6 +62,9 @@ class EpubJobManager:
         self.runtime = runtime if runtime is not None else discover_epub_runtime()
         self.events: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         self.jobs: dict[str, Job] = {}
+        # Where Core keeps what it read of a PDF, so that the job after `detect` does not
+        # read it again. Whoever sets the folder removes it once no job runs.
+        self.cache: Path | None = None
         self._lock = threading.Lock()
 
     @property
@@ -191,6 +196,9 @@ class EpubJobManager:
                 for variable, discover in CORE_TOOLS.items():
                     if (tool := discover()) is not None:
                         environment[variable] = str(tool)
+                environment.pop(CACHE_VARIABLE, None)
+                if self.cache is not None:
+                    environment[CACHE_VARIABLE] = str(self.cache)
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
