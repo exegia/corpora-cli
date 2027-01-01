@@ -1332,6 +1332,7 @@ def core(tmp_path, monkeypatch):
 
     module = ModuleType("corpus_validate.convert")
     module.calls = []
+    module.caches = []
     module.findings = []
     module.invalid = []
     module.illegible = []
@@ -1347,14 +1348,16 @@ def core(tmp_path, monkeypatch):
     def event(operation, phase, check=None):
         return SimpleNamespace(operation=operation, phase=phase, message=phase, check=check)
 
-    def detect(source, *, source_format, progress):
+    def detect(source, *, source_format, progress, cache=None):
         module.calls.append(("detect", source.name, source_format))
+        module.caches.append(cache)
         if module.illegible:
             raise CoreRefusalError("Not legible.", module.illegible)
         progress(event("detect", "detecting"))
         return detection
 
-    def to_tei(source, workspace, *, document_type, source_format, progress):
+    def to_tei(source, workspace, *, document_type, source_format, progress, cache=None):
+        module.caches.append(cache)
         module.calls.append(("to_tei", source.name, source_format, document_type))
         if module.illegible:
             raise CoreRefusalError("Not legible.", module.illegible)
@@ -1491,3 +1494,122 @@ def test_an_illegible_pdf_names_its_pages(tmp_path, core, capfd, operation):
     assert refused.value.code == "legibility_gate"
     pages = [e.get("page") for e in _events(capfd) if e["type"] == "diagnostic"]
     assert pages == [2]
+
+
+@pytest.mark.parametrize(("name", "kept"), [("scan.pdf", True), ("a.md", False)])
+def test_a_pdf_is_read_once_for_the_detection_and_the_tei(
+    tmp_path, core, capfd, monkeypatch, name, kept
+):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    source = tmp_path / name
+    source.write_bytes(b"%PDF-")
+    monkeypatch.setenv("CORPORA_SIDECAR_CACHE", str(tmp_path / "kept"))
+    for operation in ("run_detect", "run_tei"):
+        stage = tmp_path / operation
+        stage.mkdir()
+        monkeypatch.chdir(stage)
+        getattr(Job(), operation)(source)
+    assert core.caches == [tmp_path / "kept" if kept else None] * 2
+
+
+# A Core double that reads a PDF slowly: it names a page, keeps it, then waits for `release`.
+SLOW_READER = """import json, os, time
+from pathlib import Path
+cache = Path(os.environ["CORPORA_SIDECAR_CACHE"])
+(cache / "page").write_text("kept")
+with open({log!r}, "a") as log:
+    log.write(str(cache) + "\\n")
+print(json.dumps({{"type": "progress", "phase": "validating",
+    "message": "Reading page 1 of 2."}}), flush=True)
+while not Path({release!r}).exists():
+    time.sleep(0.01)
+print(json.dumps({{"type": "worker_result", "outcome": "succeeded", "detection": {{}}}}))
+"""
+
+
+def _slow_reader(tmp_path, monkeypatch) -> tuple[SidecarProcess, Path, Path]:
+    log, release = tmp_path / "caches.log", tmp_path / "release"
+    worker = _script(
+        tmp_path / "core-python", SLOW_READER.format(log=str(log), release=str(release))
+    )
+    monkeypatch.setenv("CORPORA_CORE_PYTHON", str(worker))
+    return SidecarProcess(tmp_path, None), log, release
+
+
+def _detect(request_id: str, tmp_path: Path) -> dict[str, Any]:
+    source = tmp_path / "scan.pdf"
+    source.write_bytes(b"%PDF-")
+    request = _archive_start(request_id, "detect", source, tmp_path / "unused")
+    del request["output"]
+    return request
+
+
+def test_pages_arrive_while_a_pdf_is_read_and_its_jobs_share_one_cache(tmp_path, monkeypatch):
+    sidecar, log, release = _slow_reader(tmp_path, monkeypatch)
+    sidecar.send(_detect("first", tmp_path))
+    accepted = sidecar.receive()
+    # The worker ends only once `release` exists, so this event came while it was reading.
+    assert sidecar.receive() == {
+        "protocol": 1,
+        "job_id": accepted["job_id"],
+        "type": "progress",
+        "phase": "validating",
+        "message": "Reading page 1 of 2.",
+    }
+    release.touch()
+    assert _run_to_finish(sidecar)["outcome"] == "succeeded"
+    sidecar.send(_detect("second", tmp_path))
+    assert _run_to_finish(sidecar)["outcome"] == "succeeded"
+    first, second = map(Path, log.read_text().splitlines())
+    assert first == second
+    assert (first / "page").read_text() == "kept"
+    assert first.stat().st_mode & 0o777 == 0o700
+    sidecar.finish()
+    assert not first.exists()
+
+
+@pytest.mark.parametrize("leave", ["cancel", "close"])
+def test_the_cache_is_gone_after_a_cancelled_job(tmp_path, monkeypatch, leave):
+    sidecar, log, _ = _slow_reader(tmp_path, monkeypatch)
+    sidecar.send(_detect("slow", tmp_path))
+    accepted = sidecar.receive()
+    assert sidecar.receive()["type"] == "progress"
+    if leave == "cancel":
+        sidecar.send(
+            {
+                "protocol": 1,
+                "type": "cancel",
+                "request_id": "cancel-1",
+                "job_id": accepted["job_id"],
+            }
+        )
+        assert _run_to_finish(sidecar)["outcome"] == "cancelled"
+    cache = Path(log.read_text().strip())
+    assert cache.is_dir()
+    sidecar.finish()
+    assert not cache.exists()
+
+
+def test_a_cache_that_cannot_be_removed_is_reported(monkeypatch, capsys):
+    import io
+
+    from corpora_cli.sidecar import server
+    from corpora_cli.sidecar.jobs import EpubJobManager
+
+    remove = server.shutil.rmtree
+
+    def refuse(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(server.shutil, "rmtree", refuse)
+    manager = EpubJobManager()
+    requests, closed = os.pipe()
+    os.close(closed)
+    with open(requests, "rb") as stdin:
+        assert server.serve(stdin, io.BytesIO(), manager) == 1
+    assert manager.cache is not None
+    warning = capsys.readouterr().err
+    assert str(manager.cache) in warning
+    assert "Permission denied" in warning
+    remove(manager.cache)
