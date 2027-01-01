@@ -9,5 +9,5 @@ repository-code: https://github.com/exegia/corpora-cli
 url: https://corpora.exegia.co
 abstract: Corpora validation and conversion tools port of corpora-py into a terminal CLI.
 license: MIT
-version: 7.2.0
+version: 8.0.0
 date-released: 2027-01-01
