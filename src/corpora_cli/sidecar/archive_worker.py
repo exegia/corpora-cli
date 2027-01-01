@@ -179,7 +179,9 @@ class Job:
 
         # Only a PDF is refused with findings here: each page that is not legible.
         with self.core("legibility_gate"):
-            self.result["detection"] = detect(source, source_format=fmt, progress=self.report)
+            self.result["detection"] = detect(
+                source, source_format=fmt, progress=self.report, **kept_reading(fmt)
+            )
 
     def to_tei(self, original, document_type):
         """Core's TEI folder for a source, as `ToTeiResult`, with its findings reported."""
@@ -193,6 +195,7 @@ class Job:
                 document_type=document_type,
                 source_format=fmt,
                 progress=self.report,
+                **kept_reading(fmt),
             )
         for finding in result["report"]["findings"]:
             self.emit_finding(finding)
@@ -309,6 +312,16 @@ class Job:
         )
         for check in ("doc4cf_inventory", "doc4cf_tei"):
             self.emit(type="diagnostic", severity="info", code="validation_check", message=check)
+
+
+def kept_reading(fmt):
+    """Where Core keeps what it reads of a PDF: the sidecar's folder, shared by its jobs.
+
+    Reading a scan takes seconds a page, and a reader who confirms the type that `detect`
+    proposed would otherwise wait for it twice.
+    """
+    cache = os.environ.get("CORPORA_SIDECAR_CACHE")
+    return {"cache": Path(cache)} if cache and fmt == "pdf" else {}
 
 
 def sha256(path):
