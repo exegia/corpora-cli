@@ -47,7 +47,6 @@ def _run(
             source,
             output.expanduser() if output is not None else None,
             _progress,
-            expected_sha256=digest(source) if operation == "tei_to_corpus" else None,
             document_type=document_type,
         )
     except JobError as exc:
@@ -83,7 +82,7 @@ def prepare(
         ),
     ] = None,
 ) -> None:
-    """Write a new TEI folder. Edit text.xml and keep the accompanying reports."""
+    """Write a new TEI folder. Edit text.xml and the files in parts/; keep the reports."""
     if document_type is not None and document_type not in DOCUMENT_TYPES:
         raise ui.fail(f"--type must be one of {', '.join(DOCUMENT_TYPES)}.")
     print(_run("source_to_tei", source, output, document_type)["outputs"][0]["path"])
