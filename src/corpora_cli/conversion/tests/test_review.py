@@ -9,15 +9,15 @@ from corpora_cli import cli
 from corpora_cli.conversion import review
 
 
-def test_edit_keeps_reviewed_text_and_fences_build(monkeypatch, tmp_path, capsys):
+def test_edit_keeps_reviewed_text_and_builds_the_folder_as_it_is(monkeypatch, tmp_path, capsys):
     source = tmp_path / "notes.md"
     folder = tmp_path / "tei"
     output = tmp_path / "notes.corpus"
     source.write_text("First")
     seen = []
 
-    def job(operation, source, target, on_event, *, expected_sha256, document_type):
-        seen.append((operation, source, expected_sha256, document_type))
+    def job(operation, source, target, on_event, *, document_type):
+        seen.append((operation, source, document_type))
         on_event({"type": "diagnostic", "severity": "info", "message": "internal"})
         if operation == "detect":
             return {"outcome": "succeeded", "outputs": [], "detection": {"document_type": "letter"}}
@@ -40,9 +40,9 @@ def test_edit_keeps_reviewed_text_and_fences_build(monkeypatch, tmp_path, capsys
     text.write_text("<p>Changed</p>")
     assert cli.main(["edit", "build", str(folder), "-o", str(output)]) == 0
     assert seen == [
-        ("detect", source, None, None),
-        ("source_to_tei", source, None, "letter"),
-        ("tei_to_corpus", text, review.digest(text), None),
+        ("detect", source, None),
+        ("source_to_tei", source, "letter"),
+        ("tei_to_corpus", text, None),
     ]
     assert text.read_text() == "<p>Changed</p>"
     captured = capsys.readouterr()

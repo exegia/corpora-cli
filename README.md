@@ -169,9 +169,14 @@ does not build a corpus from invalid TEI.
 ```bash
 corpora edit detect notes.md          # the document type Core proposes, and why
 corpora edit prepare notes.md -o review   # add --type letter to choose it yourself
-# Edit review/text.xml. Keep report.json and detection.json beside it.
+# Edit the files in review/parts, one for each chapter or book, and review/text.xml,
+# which has the header. Keep report.json and detection.json beside them.
 corpora edit build review -o revised.corpus
 ```
+
+A short text has no `parts` folder, and a folder from an earlier version works as it
+is. `text.xml` names each file in its place, so don't rename or remove one. What is
+not valid TEI is reported with its file and line.
 
 `prepare` and `build` require new destinations. The original and the review folder
 stay on disk. To append to an existing corpus, set `CORPORA_USER_TOKEN` in

@@ -540,7 +540,6 @@ def run_review_job(
     output: Path | None,
     on_event: Callable[[dict], None],
     *,
-    expected_sha256: str | None = None,
     document_type: str | None = None,
 ) -> dict:
     """Use the same staged publication and cancellation path as protocol v1."""
@@ -552,7 +551,6 @@ def run_review_job(
         False,
         archive=True,
         operation=operation,
-        expected_tei_sha256=expected_sha256,
         document_type=document_type,
     )
     return _wait_for_job(manager, accepted, on_event)

@@ -44,8 +44,9 @@ TEI_PHASES = {
     "finalizing": "converting",
 }
 ARCHIVE = Path("finished.corpus")
-# `source_to_tei` publishes this folder: Core's TEI folder (text.xml, report.json,
-# detection.json), the input of Core's `build` and of `tei_to_corpus`.
+# `source_to_tei` publishes this folder: Core's TEI folder (text.xml, a file for each
+# chapter or book of a long text in parts/, report.json, detection.json), the input of
+# Core's `build` and of `tei_to_corpus`.
 TEI_FOLDER = "tei-output"
 
 
@@ -238,9 +239,13 @@ class Job:
         self.fix = "Review the reported findings and convert the source again."
         self.build(Path(result["tei_folder"]))
 
-    def run_build(self, text_path, expected_sha256):
-        """`tei_to_corpus`: Core's `build` on a reviewed TEI folder, only for the TEI
-        the reader validated."""
+    def run_build(self, text_path, expected_sha256=None):
+        """`tei_to_corpus`: Core's `build` on a reviewed TEI folder.
+
+        A client names the TEI it validated, by Core's fingerprint of the whole text, and
+        only that is built. `corpora edit build` has no such step: it builds the folder
+        as it is, and Core validates it.
+        """
         folder = Path(text_path).parent
         if Path(text_path).name != "text.xml":
             raise ValueError("Choose the text.xml of a TEI folder.")
@@ -250,8 +255,15 @@ class Job:
         for name in ("text.xml", "report.json", "detection.json"):
             if (folder / name).is_file():
                 shutil.copyfile(folder / name, staged / name)
-        self.update("validating", "Checking that this TEI is the one you validated.")
-        if sha256(staged / "text.xml") != expected_sha256:
+        if (folder / "parts").is_dir():
+            # Links stay links, and Core refuses them: the text must be in the folder.
+            shutil.copytree(folder / "parts", staged / "parts", symlinks=True, ignore=not_tei)
+        if expected_sha256 is not None:
+            self.update("validating", "Checking that this TEI is the one you validated.")
+        self.fix = "Restore the files of the TEI folder, or convert the source again."
+        with self.core("tei_not_valid"):
+            found = fingerprint(staged)
+        if expected_sha256 is not None and found != expected_sha256:
             self.fix = "Review the TEI again and validate it before building the corpus."
             raise RefusedError(
                 "tei_not_validated",
@@ -312,6 +324,22 @@ class Job:
         )
         for check in ("doc4cf_inventory", "doc4cf_tei"):
             self.emit(type="diagnostic", severity="info", code="validation_check", message=check)
+
+
+def not_tei(_, names):
+    """What is not a part of the text, such as the files Finder adds."""
+    return [name for name in names if name.startswith(".") or not name.endswith(".xml")]
+
+
+def fingerprint(folder):
+    """Core's fingerprint of a TEI folder: the SHA-256 of its whole text, files joined."""
+    try:
+        from corpus_validate.parts import read_folder
+    except ImportError:  # a Core that writes the whole text in text.xml
+        if (folder / "parts").is_dir():
+            raise ValueError("Update Core to build a TEI folder with parts.") from None
+        return sha256(folder / "text.xml")
+    return read_folder(folder).sha256
 
 
 def kept_reading(fmt):
