@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
 import re
 import selectors
+import shutil
 import sys
+import tempfile
+from pathlib import Path
 from typing import Any, BinaryIO
 
 from corpora_cli.conversion.runtime import DEFAULT_MAX_SLOTS
@@ -254,6 +258,10 @@ def serve(
         output_stream.flush()
 
     return_code = 0
+    # Private to this user (0700), because it holds the text of the PDFs read since the start.
+    # Without it a PDF is only read again, so the sidecar starts all the same.
+    with contextlib.suppress(OSError):
+        jobs.cache = Path(tempfile.mkdtemp(prefix="corpora-sidecar-cache-"))
     try:
         capabilities = jobs.capabilities
         if "source_to_corpus" in capabilities:
@@ -373,5 +381,8 @@ def serve(
                     except OSError:
                         return_code = 1
                         _silence_closed_output(output_stream)
+        # Every job has ended, so nothing writes to it any more.
+        if jobs.cache is not None:
+            shutil.rmtree(jobs.cache, ignore_errors=True)
         selector.close()
     return return_code
