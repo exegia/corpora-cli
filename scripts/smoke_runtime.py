@@ -118,7 +118,7 @@ def receive():
 
 
 def run(operation, source, output=None, **options):
-    """Run one job to its terminal event; return that and the phases it reported."""
+    """Run one job to its terminal event; return that, and the phases and pages it reported."""
     request = {
         "type": "start",
         "request_id": f"job-{next(numbers)}",
@@ -129,17 +129,19 @@ def run(operation, source, output=None, **options):
     if output is not None:
         request["output"] = {"path": str(output)}
     send(request)
-    phases, problems = set(), []
+    phases, pages, problems = set(), [], []
     while (event := receive())["type"] != "finished":
         if event["type"] == "error":
             sys.exit(f"smoke: {operation} refused {source.name}: {event}")
         if event["type"] == "progress":
             phases.add(event["phase"])
+            if event["message"].startswith("Reading page "):
+                pages.append(event["message"])
         elif event.get("severity") == "error":
             problems.append(event)
     if event["outcome"] != "succeeded" or problems:
         sys.exit(f"smoke: {operation} failed on {source.name}: {event} {problems}")
-    return event, phases
+    return event, phases, pages
 
 
 def read(archive):
@@ -166,9 +168,14 @@ if "--pdf" in sys.argv[3:]:
 
 assert receive()["type"] == "ready"
 for source in sources:
-    kind = run("detect", source)[0]["detection"]["document_type"]
+    detected, _, pages = run("detect", source)
+    kind = detected["detection"]["document_type"]
+    if pages != (["Reading page 1 of 1."] if source.suffix == ".pdf" else []):
+        sys.exit(f"smoke: detect reported these pages of {source.name}: {pages}")
     direct = work / f"{source.stem}-direct.corpus"
-    _, phases = run("source_to_corpus", source, direct)
+    _, phases, pages = run("source_to_corpus", source, direct)
+    if pages:
+        sys.exit(f"smoke: {source.name} was read again after detect")
     missing = {"validating", "converting", "validating_corpus", "finalizing"} - phases
     if missing:
         sys.exit(f"smoke: phases never reported for {source.name}: {sorted(missing)}")
