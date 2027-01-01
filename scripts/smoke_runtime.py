@@ -6,7 +6,6 @@ Nothing here is a stand-in: Core detects the type, writes and validates the TEI,
 builds the .corpus.
 """
 
-import hashlib
 import itertools
 import json
 import subprocess
@@ -142,6 +141,24 @@ def run(operation, source, output=None, **options):
     return event, phases
 
 
+def finish(operation, source, output, **options):
+    """Run one job that is expected to fail; return its terminal event."""
+    send(
+        {
+            "type": "start",
+            "request_id": f"job-{next(numbers)}",
+            "operation": operation,
+            "input": {"path": str(source)},
+            "output": {"path": str(output)},
+            "options": options,
+        }
+    )
+    while (event := receive())["type"] != "finished":
+        if event["type"] == "error":
+            sys.exit(f"smoke: {operation} did not start: {event}")
+    return event
+
+
 def read(archive):
     send(
         {
@@ -175,31 +192,39 @@ for source in sources:
     folder, reviewed = work / f"{source.stem}-tei", work / f"{source.stem}-reviewed.corpus"
     run("source_to_tei", source, folder, document_type=kind)
     text = folder / "text.xml"
-    run(
-        "tei_to_corpus",
-        text,
-        reviewed,
-        expected_tei_sha256=hashlib.sha256(text.read_bytes()).hexdigest(),
-    )
+    validated = json.loads((folder / "report.json").read_text())["tei_sha256"]
+    run("tei_to_corpus", text, reviewed, expected_tei_sha256=validated)
     nodes = read(direct), read(reviewed)
     if nodes[0] != nodes[1]:
         sys.exit(f"smoke: the two routes differ on {source.name}: {nodes} nodes")
     print(f"smoke: {source.name} is a {kind}; both routes give {nodes[0]} nodes")
 
+# An edited chapter is not the text that was validated, and `corpora edit build` takes it.
+folder = work / "book-tei"
+chapter = next(
+    path
+    for path in [folder / "text.xml", *folder.glob("parts/*.xml")]
+    if "quiet" in path.read_text(encoding="utf-8")
+)
+chapter.write_text(chapter.read_text(encoding="utf-8").replace("quiet", "windy"), encoding="utf-8")
+event = finish(
+    "tei_to_corpus",
+    folder / "text.xml",
+    work / "stale.corpus",
+    expected_tei_sha256=json.loads((folder / "report.json").read_text())["tei_sha256"],
+)
+if event["outcome"] != "failed" or event["error"]["code"] != "tei_not_validated":
+    sys.exit(f"smoke: a changed TEI was not refused: {event}")
+edited = work / "book-edited.corpus"
+subprocess.run([corpora, "edit", "build", str(folder), "-o", str(edited)], check=True)
+if not read(edited):
+    sys.exit("smoke: the edited book has no nodes")
+print(f"smoke: {chapter.relative_to(folder)} was edited and the book built again")
+
 # Core builds from valid TEI only.
 invalid = work / "invalid.xml"
 invalid.write_text((work / "letter.xml").read_text().replace("<p>Rain", "<bogus/><p>Rain"))
-send(
-    {
-        "type": "start",
-        "request_id": "invalid",
-        "operation": "source_to_corpus",
-        "input": {"path": str(invalid)},
-        "output": {"path": str(work / "invalid.corpus")},
-    }
-)
-while (event := receive())["type"] != "finished":
-    pass
+event = finish("source_to_corpus", invalid, work / "invalid.corpus")
 if event["outcome"] != "failed" or event["error"]["code"] != "tei_not_valid":
     sys.exit(f"smoke: invalid TEI was not refused: {event}")
 print("smoke: invalid TEI is refused")

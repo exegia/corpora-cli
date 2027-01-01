@@ -142,8 +142,8 @@ def _handle_request(
             ):
                 raise JobError(
                     "invalid_options",
-                    "Building a corpus needs expected_tei_sha256: the sha256 of the TEI "
-                    "you validated.",
+                    "Building a corpus needs expected_tei_sha256: the sha256 of the whole TEI "
+                    "you validated, its files joined.",
                 )
             document_type = options.get("document_type")
             if document_type is not None and document_type not in DOCUMENT_TYPES:

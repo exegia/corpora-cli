@@ -3,6 +3,7 @@
 import json
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -1139,7 +1140,7 @@ sys.exit(1)
     sidecar.finish()
 
 
-def test_the_worker_refuses_a_tei_that_changed_since_validation(tmp_path, monkeypatch):
+def test_the_worker_refuses_a_tei_that_changed_since_validation(tmp_path, core, monkeypatch):
     import hashlib
 
     from corpora_cli.sidecar.archive_worker import Job, RefusedError
@@ -1153,6 +1154,91 @@ def test_the_worker_refuses_a_tei_that_changed_since_validation(tmp_path, monkey
     with pytest.raises(RefusedError) as refused:
         Job().run_build(folder / "text.xml", validated)
     assert refused.value.code == "tei_not_validated"
+    # A Core from before the parts cannot read them, so it must not build the rest alone.
+    (folder / "parts").mkdir()
+    shutil.rmtree("tei")
+    with pytest.raises(ValueError, match="Update Core"):
+        Job().run_build(folder / "text.xml", validated)
+    assert core.calls == []
+
+
+@pytest.fixture
+def parts(core, monkeypatch):
+    """A stand-in for `corpus_validate.parts`: the whole text is its files in a row."""
+    import hashlib
+    from types import ModuleType, SimpleNamespace
+
+    def read_folder(folder):
+        text = (folder / "text.xml").read_text()
+        files = {f"parts/{p.name}": p for p in (folder / "parts").glob("*")}
+        for name in text.split():
+            if name not in files or files[name].is_symlink():
+                raise CoreRefusalError(f"{name} is missing from the TEI folder.")
+        whole = "".join(files[name].read_text() for name in text.split())
+        return SimpleNamespace(sha256=hashlib.sha256(whole.encode()).hexdigest())
+
+    module = ModuleType("corpus_validate.parts")
+    module.read_folder = read_folder
+    monkeypatch.setitem(sys.modules, "corpus_validate.parts", module)
+
+
+@pytest.fixture
+def chapters(tmp_path, core, parts):
+    """A TEI folder with two chapters, and the fingerprint of its whole text."""
+    import hashlib
+
+    folder = tmp_path / "book"
+    (folder / "parts").mkdir(parents=True)
+    (folder / "text.xml").write_text("parts/001-one.xml parts/002-two.xml")
+    (folder / "parts/001-one.xml").write_text("One.")
+    (folder / "parts/002-two.xml").write_text("Two.")
+    (folder / "parts/.DS_Store").write_text("Finder")
+    (folder / "report.json").write_text("{}")
+    return folder, hashlib.sha256(b"One.Two.").hexdigest()
+
+
+def test_a_build_takes_every_file_of_the_validated_text(core, chapters):
+    from corpora_cli.sidecar.archive_worker import ARCHIVE, Job
+
+    folder, validated = chapters
+    Job().run_build(folder / "text.xml", validated)
+    assert core.calls == [("build", "tei")]
+    assert ARCHIVE.is_file()
+    assert sorted(path.name for path in Path("tei/parts").iterdir()) == [
+        "001-one.xml",
+        "002-two.xml",
+    ]
+
+
+@pytest.mark.parametrize("name", ["text.xml", "parts/001-one.xml", "parts/002-two.xml"])
+def test_a_change_in_any_file_needs_a_new_validation(core, chapters, name):
+    from corpora_cli.sidecar.archive_worker import Job, RefusedError
+
+    folder, validated = chapters
+    changed = "parts/002-two.xml" if name == "text.xml" else "Changed."
+    (folder / name).write_text(changed)
+    with pytest.raises(RefusedError) as refused:
+        Job().run_build(folder / "text.xml", validated)
+    assert refused.value.code == "tei_not_validated"
+    assert core.calls == []
+    # `corpora edit build` names no fingerprint, so it builds the folder as it is.
+    shutil.rmtree("tei")
+    Job().run_build(folder / "text.xml")
+    assert core.calls == [("build", "tei")]
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_a_missing_or_linked_part_is_refused(tmp_path, core, chapters, link):
+    from corpora_cli.sidecar.archive_worker import Job
+
+    folder, validated = chapters
+    part = folder / "parts/002-two.xml"
+    part.rename(tmp_path / "elsewhere.xml")
+    if link:
+        part.symlink_to(tmp_path / "elsewhere.xml")
+    with pytest.raises(ValueError, match="002-two.xml is missing"):
+        Job().run_build(folder / "text.xml", validated)
+    assert core.calls == []
 
 
 def test_detect_answers_with_the_detection_and_leaves_nothing(tmp_path, monkeypatch):
