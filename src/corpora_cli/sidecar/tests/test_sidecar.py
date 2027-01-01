@@ -1503,3 +1503,27 @@ def test_the_cache_is_gone_after_a_cancelled_job(tmp_path, monkeypatch, leave):
     assert cache.is_dir()
     sidecar.finish()
     assert not cache.exists()
+
+
+def test_a_cache_that_cannot_be_removed_is_reported(monkeypatch, capsys):
+    import io
+
+    from corpora_cli.sidecar import server
+    from corpora_cli.sidecar.jobs import EpubJobManager
+
+    remove = server.shutil.rmtree
+
+    def refuse(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(server.shutil, "rmtree", refuse)
+    manager = EpubJobManager()
+    requests, closed = os.pipe()
+    os.close(closed)
+    with open(requests, "rb") as stdin:
+        assert server.serve(stdin, io.BytesIO(), manager) == 1
+    assert manager.cache is not None
+    warning = capsys.readouterr().err
+    assert str(manager.cache) in warning
+    assert "Permission denied" in warning
+    remove(manager.cache)

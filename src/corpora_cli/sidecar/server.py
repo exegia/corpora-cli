@@ -67,6 +67,20 @@ def _silence_closed_output(stream: BinaryIO) -> None:
         os.close(null_fd)
 
 
+def _remove_cache(cache: Path) -> bool:
+    """Remove the text kept of the PDFs, and say where it is when that fails."""
+    try:
+        shutil.rmtree(cache)
+    except OSError as error:
+        print(
+            f"Could not remove {cache} ({error.strerror}). It holds text of the PDFs that were "
+            "read; remove it by hand.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -382,7 +396,7 @@ def serve(
                         return_code = 1
                         _silence_closed_output(output_stream)
         # Every job has ended, so nothing writes to it any more.
-        if jobs.cache is not None:
-            shutil.rmtree(jobs.cache, ignore_errors=True)
+        if jobs.cache is not None and not _remove_cache(jobs.cache):
+            return_code = return_code or 1
         selector.close()
     return return_code
